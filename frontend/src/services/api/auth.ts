@@ -10,27 +10,90 @@ import {
   fetchWithTimeout,
   getAuthHeaders,
   getAuthToken,
+  isMockEnabled,
 } from './client';
 
+const DEMO_USERS: Record<string, User> = {
+  'admin@smartdesk.ai': {
+    id: 1,
+    email: 'admin@smartdesk.ai',
+    full_name: 'SmartDesk Administrator',
+    role: 'admin',
+    is_active: true,
+    created_at: '2026-01-01T00:00:00.000Z',
+  },
+  'an.nguyen@company.vn': {
+    id: 2,
+    email: 'an.nguyen@company.vn',
+    full_name: 'Nguyễn Văn An',
+    role: 'user',
+    is_active: true,
+    created_at: '2026-01-01T00:00:00.000Z',
+  },
+};
+
+function buildMockAuth(email: string): AuthTokenResponse {
+  const normalized = (email || 'admin@smartdesk.ai').toLowerCase();
+  const user: User = DEMO_USERS[normalized] || {
+    id: 2,
+    email: normalized,
+    full_name: normalized.split('@')[0],
+    role: normalized.includes('admin') ? 'admin' : 'user',
+    is_active: true,
+    created_at: new Date().toISOString(),
+  };
+  const token = `demo-static-token:${user.email}`;
+  setAuthToken(token);
+  return {
+    access_token: token,
+    token_type: 'bearer',
+    user,
+  };
+}
+
 export async function loginDemo(email: string): Promise<AuthTokenResponse> {
-  const res = await fetchWithTimeout(
-    `${API_BASE_URL}/auth/demo-login`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email }),
-    },
-    4000
-  );
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new ApiError(res.status, err.detail || 'Đăng nhập demo thất bại');
+  if (isMockEnabled()) {
+    return buildMockAuth(email);
   }
+  try {
+    const res = await fetchWithTimeout(
+      `${API_BASE_URL}/auth/demo-login`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      },
+      4000
+    );
 
+<<<<<<< Updated upstream
   const data: AuthTokenResponse = await res.json();
   setAuthToken(data.access_token);
   return data;
+=======
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new ApiError(res.status, err.detail || 'Đăng nhập demo thất bại');
+    }
+
+    const data: AuthTokenResponse = await res.json();
+    if (!data.user) {
+      const userEmail = (data as any).email || 'user@smartdesk.ai';
+      data.user = {
+        id: 1,
+        email: userEmail,
+        full_name: (data as any).full_name || userEmail.split('@')[0],
+        role: ((data as any).role as any) || 'user',
+        is_active: true,
+      };
+    }
+    setAuthToken(data.access_token);
+    return data;
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    return buildMockAuth(email);
+  }
+>>>>>>> Stashed changes
 }
 
 export async function loginWithGoogle(idToken: string): Promise<AuthTokenResponse> {
@@ -55,6 +118,13 @@ export async function loginWithGoogle(idToken: string): Promise<AuthTokenRespons
 }
 
 export async function getCurrentUser(): Promise<User | null> {
+  if (isMockEnabled()) {
+    const token = getAuthToken();
+    const email = token?.startsWith('demo-static-token:')
+      ? token.slice('demo-static-token:'.length)
+      : 'admin@smartdesk.ai';
+    return buildMockAuth(email).user;
+  }
   try {
     const token = getAuthToken();
     if (!token) {
@@ -73,14 +143,7 @@ export async function getCurrentUser(): Promise<User | null> {
     return await res.json();
   } catch {
     // Offline fallback user (default to admin)
-    return {
-      id: 1,
-      email: 'admin@smartdesk.ai',
-      full_name: 'SmartDesk Administrator',
-      role: 'admin',
-      is_active: true,
-      created_at: new Date().toISOString(),
-    };
+    return buildMockAuth('admin@smartdesk.ai').user;
   }
 }
 

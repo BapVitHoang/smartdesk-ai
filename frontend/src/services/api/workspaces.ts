@@ -9,11 +9,19 @@ import {
   ToastNotifier,
   notifyFallback,
   fetchWithTimeout,
+<<<<<<< Updated upstream
+=======
+  getAuthHeaders,
+  isMockEnabled,
+>>>>>>> Stashed changes
 } from './client';
 
 let localFallbackWorkspaces: Workspace[] = [...INITIAL_WORKSPACES];
 
 export async function getWorkspaces(onToast?: ToastNotifier): Promise<Workspace[]> {
+  if (isMockEnabled()) {
+    return localFallbackWorkspaces;
+  }
   try {
     const res = await fetchWithTimeout(`${API_BASE_URL}/workspaces`, { method: 'GET' }, 3500);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -31,6 +39,24 @@ export async function createWorkspace(
   payload: Partial<Workspace>,
   onToast?: ToastNotifier
 ): Promise<Workspace> {
+<<<<<<< Updated upstream
+=======
+  const toastFn = onToast || notifyFallback;
+  if (isMockEnabled()) {
+    const newWs: Workspace = {
+      id: Date.now(),
+      slug: payload.slug || `ws-${Date.now()}`,
+      name: payload.name || 'Doanh Nghiệp Mới',
+      industry: payload.industry || 'Chung',
+      persona_name: payload.persona_name || 'AI Assistant',
+      tone_of_voice: payload.tone_of_voice || 'Chuyên nghiệp',
+      business_rules: payload.business_rules || '',
+      created_at: new Date().toISOString(),
+    };
+    localFallbackWorkspaces.push(newWs);
+    return newWs;
+  }
+>>>>>>> Stashed changes
   try {
     const res = await fetchWithTimeout(
       `${API_BASE_URL}/workspaces`,
@@ -71,6 +97,17 @@ export async function updateWorkspace(
   payload: Partial<Workspace>,
   onToast?: ToastNotifier
 ): Promise<Workspace> {
+<<<<<<< Updated upstream
+=======
+  const toastFn = onToast || notifyFallback;
+  if (isMockEnabled()) {
+    const idx = localFallbackWorkspaces.findIndex((w) => w.id === id);
+    if (idx !== -1) {
+      localFallbackWorkspaces[idx] = { ...localFallbackWorkspaces[idx], ...payload };
+      return localFallbackWorkspaces[idx];
+    }
+  }
+>>>>>>> Stashed changes
   try {
     const res = await fetchWithTimeout(
       `${API_BASE_URL}/workspaces/${id}`,

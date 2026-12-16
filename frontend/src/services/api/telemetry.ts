@@ -8,6 +8,7 @@ import {
   ApiError,
   fetchWithTimeout,
   getAuthHeaders,
+  isMockEnabled,
 } from './client';
 
 export interface TelemetryLogItem extends AIUsageLogItem {
@@ -25,6 +26,62 @@ export interface ExtendedAIUsageStats extends AIUsageStats {
 }
 
 export async function getAiUsageSummary(limit = 20): Promise<ExtendedAIUsageStats> {
+  const staticStats: ExtendedAIUsageStats = {
+    total_requests: 42,
+    total_tokens: 15420,
+    total_input_tokens: 11200,
+    total_output_tokens: 4220,
+    total_cost_usd: 0.0078,
+    avg_latency_ms: 1240,
+    success_count: 38,
+    fallback_count: 2,
+    refused_count: 2,
+    error_count: 0,
+    cooldown_active: false,
+    model_breakdown: {
+      'gemini-3.5-flash-lite': 38,
+      'seed_faq_bm25': 4,
+    },
+    recent_logs: [
+      {
+        id: 1,
+        trace_id: 'tr-1042',
+        endpoint: '/api/v1/chat',
+        prompt_version: 'v2.1',
+        provider: 'google',
+        model_name: 'gemini-3.5-flash-lite',
+        tools_called: ['lookup_customer_tickets'],
+        prompt_tokens: 420,
+        completion_tokens: 85,
+        total_tokens: 505,
+        latency_ms: 1180,
+        cost_usd: 0.00032,
+        status: 'success',
+        created_at: new Date(Date.now() - 5 * 60000).toISOString(),
+      },
+      {
+        id: 2,
+        trace_id: 'tr-1041',
+        endpoint: '/api/v1/agent/draft-reply',
+        prompt_version: 'v1.4',
+        provider: 'deterministic',
+        model_name: 'seed_faq_bm25',
+        tools_called: [],
+        prompt_tokens: 180,
+        completion_tokens: 40,
+        total_tokens: 220,
+        latency_ms: 85,
+        cost_usd: 0.0,
+        status: 'fallback',
+        created_at: new Date(Date.now() - 22 * 60000).toISOString(),
+      },
+    ],
+  };
+
+  if (isMockEnabled()) {
+    return staticStats;
+  }
+
   try {
     const headers = getAuthHeaders();
     const res = await fetchWithTimeout(
@@ -35,58 +92,7 @@ export async function getAiUsageSummary(limit = 20): Promise<ExtendedAIUsageStat
     if (!res.ok) throw new ApiError(res.status, 'Không thể tải thống kê AI');
     return await res.json();
   } catch {
-    // Local fallback stats for offline/mock development
-    return {
-      total_requests: 42,
-      total_tokens: 15420,
-      total_input_tokens: 11200,
-      total_output_tokens: 4220,
-      total_cost_usd: 0.0078,
-      avg_latency_ms: 1240,
-      success_count: 38,
-      fallback_count: 2,
-      refused_count: 2,
-      error_count: 0,
-      cooldown_active: false,
-      model_breakdown: {
-        'gemini-3.5-flash-lite': 38,
-        'seed_faq_bm25': 4,
-      },
-      recent_logs: [
-        {
-          id: 1,
-          trace_id: 'tr-1042',
-          endpoint: '/api/v1/chat',
-          prompt_version: 'v2.1',
-          provider: 'google',
-          model_name: 'gemini-3.5-flash-lite',
-          tools_called: ['lookup_customer_tickets'],
-          prompt_tokens: 420,
-          completion_tokens: 85,
-          total_tokens: 505,
-          latency_ms: 1180,
-          cost_usd: 0.00032,
-          status: 'success',
-          created_at: new Date(Date.now() - 5 * 60000).toISOString(),
-        },
-        {
-          id: 2,
-          trace_id: 'tr-1041',
-          endpoint: '/api/v1/agent/draft-reply',
-          prompt_version: 'v1.4',
-          provider: 'deterministic',
-          model_name: 'seed_faq_bm25',
-          tools_called: [],
-          prompt_tokens: 180,
-          completion_tokens: 40,
-          total_tokens: 220,
-          latency_ms: 85,
-          cost_usd: 0.0,
-          status: 'fallback',
-          created_at: new Date(Date.now() - 22 * 60000).toISOString(),
-        },
-      ],
-    };
+    return staticStats;
   }
 }
 
@@ -124,6 +130,9 @@ export async function checkBackendHealth(): Promise<{
   database?: string;
   version?: string;
 }> {
+  if (isMockEnabled()) {
+    return { status: 'ok', database: 'static-demo', version: '1.0.0' };
+  }
   try {
     const res = await fetchWithTimeout(`${API_BASE_URL}/health`, { method: 'GET' }, 2500);
     if (!res.ok) return { status: 'offline' };

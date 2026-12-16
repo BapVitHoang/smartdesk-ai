@@ -43,6 +43,7 @@ class VerificationService:
         if document_id in self._trace_cache:
             return self._trace_cache[document_id]
 
+<<<<<<< Updated upstream
         now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
         count = max(1, item_count)
         return [
@@ -84,6 +85,24 @@ class VerificationService:
             ),
         ]
 
+=======
+    @staticmethod
+    def load_agent_trace(
+        report: Optional[VerificationReport],
+    ) -> List[AgentHandOffStep]:
+        """Parses the hand-off trace persisted on a VerificationReport row."""
+        raw = getattr(report, "agent_trace_json", None) if report is not None else None
+        if not raw:
+            return []
+        try:
+            return [AgentHandOffStep.model_validate(step) for step in json.loads(raw)]
+        except Exception as exc:
+            logger.warning(
+                f"Invalid agent_trace_json on report {getattr(report, 'id', '?')}: {exc}"
+            )
+            return []
+                                                                                                                                                                                        
+>>>>>>> Stashed changes
     @staticmethod
     def clean_json_response(raw_text: str) -> Any:
         """
@@ -140,12 +159,29 @@ class VerificationService:
         SyntheticQAExamAgent: Generates 3 synthetic test QA pairs based on knowledge chunks.
         Falls back to rule-based questions if LLM is offline or rate limited.
         """
+        qa_list, _ = await self._generate_synthetic_qa_traced(chunks)
+        return qa_list
+
+    async def _generate_synthetic_qa_traced(
+        self, chunks: List[KnowledgeChunk]
+    ) -> Tuple[List[Dict[str, str]], str]:
+        """Returns (qa_pairs, source) where source is 'llm' | 'llm_no_questions' | 'llm_error' | 'offline'."""
         if not chunks:
-            return []
+            return [], "offline"
 
         from app.services.embedding_service import embedding_service
+<<<<<<< Updated upstream
         if embedding_service.is_rate_limited() or llm_service.is_in_cooldown() or not llm_service.is_available():
             return self._generate_rule_based_qa(chunks)
+=======
+
+        if (
+            embedding_service.is_rate_limited()
+            or llm_service.is_in_cooldown()
+            or not llm_service.is_available()
+        ):
+            return self._generate_rule_based_qa(chunks), "offline"
+>>>>>>> Stashed changes
 
         selected_chunks = chunks[:3]
         context_text = "\n\n".join([f"Đoạn {i+1}: {c.content}" for i, c in enumerate(selected_chunks)])
@@ -167,11 +203,19 @@ class VerificationService:
                             "ground_truth": str(item["ground_truth"])
                         })
                 if qa_list:
-                    return qa_list[:3]
+                    return qa_list[:3], "llm"
         except Exception as e:
+<<<<<<< Updated upstream
             logger.warning(f"Synthetic QA generation via LLM failed: {e}. Using deterministic fallback QA.")
+=======
+            logger.warning(
+                f"Synthetic QA generation via LLM failed: {e}. Using deterministic fallback QA."
+            )
+            return self._generate_rule_based_qa(chunks), "llm_error"
+>>>>>>> Stashed changes
 
-        return self._generate_rule_based_qa(chunks)
+        logger.warning("LLM returned no usable synthetic QA pairs for this document.")
+        return self._generate_rule_based_qa(chunks), "llm_no_questions"
 
     def _generate_rule_based_qa(self, chunks: List[KnowledgeChunk]) -> List[Dict[str, str]]:
         """Generates deterministic QA pairs directly extracted from chunk sentences."""
@@ -316,6 +360,18 @@ class VerificationService:
         SandboxRAGAgent: Evaluates RAG retrieval and synthesis directly on the Document Under Test (DUT).
         Completely decoupled from the Customer-facing Production Chatbot.
         """
+        answer, _ = await self._answer_sandbox_query_traced(
+            query, chunks, workspace_name
+        )
+        return answer
+
+    async def _answer_sandbox_query_traced(
+        self,
+        query: str,
+        chunks: List[KnowledgeChunk],
+        workspace_name: str = "Doanh nghiệp",
+    ) -> Tuple[str, str]:
+        """Returns (answer, source) where source is 'llm' | 'fallback'."""
         from app.services.embedding_service import embedding_service
         query_vec = None
         try:
@@ -343,12 +399,19 @@ class VerificationService:
 
         try:
             if not llm_service.is_in_cooldown() and llm_service.is_available():
+<<<<<<< Updated upstream
                 resp, _ = await llm_service.generate_response(prompt=prompt, temperature=0.1)
                 return resp.strip()
+=======
+                resp, _ = await llm_service.generate_response(
+                    prompt=prompt, temperature=0.1
+                )
+                return resp.strip(), "llm"
+>>>>>>> Stashed changes
         except Exception as e:
             logger.warning(f"Sandbox LLM answer generation failed: {e}")
 
-        return top_chunks[0].content
+        return top_chunks[0].content, "fallback"
 
     async def verify_document(
         self, document_id: int, session: AsyncSession
@@ -385,10 +448,22 @@ class VerificationService:
         try:
             # Step 1: SyntheticQAExamAgent
             t1_start = time.perf_counter()
-            qa_pairs = await self.generate_synthetic_qa(list(chunks))
+            qa_pairs, qa_source = await self._generate_synthetic_qa_traced(list(chunks))
             if not qa_pairs:
                 qa_pairs = self._generate_rule_based_qa(list(chunks))
             t1_ms = round((time.perf_counter() - t1_start) * 1000, 2)
+            if qa_source == "llm":
+                step1_status = "success"
+                step1_summary = f"{len(qa_pairs)} synthetic QA pairs generated"
+            elif qa_source == "llm_no_questions":
+                step1_status = "failed"
+                step1_summary = (
+                    "LLM could not derive any factual exam question from the document; "
+                    f"{len(qa_pairs)} rule-based fallback questions used"
+                )
+            else:
+                step1_status = "skipped"
+                step1_summary = f"LLM unavailable; {len(qa_pairs)} rule-based fallback questions used"
             trace_steps.append(
                 AgentHandOffStep(
                     step_order=1,
@@ -397,9 +472,9 @@ class VerificationService:
                     to_agent="SyntheticQAExamAgent",
                     action="generate_evaluation_questions",
                     input_summary=f"{len(chunks)} document chunks ({doc.filename})",
-                    output_summary=f"{len(qa_pairs)} synthetic QA pairs generated",
+                    output_summary=step1_summary,
                     latency_ms=t1_ms,
-                    status="success",
+                    status=step1_status,
                     timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(),
                 )
             )
@@ -415,15 +490,38 @@ class VerificationService:
                     ws_name = ws_obj.name
 
             rag_tasks = [
+<<<<<<< Updated upstream
                 self.answer_sandbox_query(
                     query=q,
                     chunks=list(chunks),
                     workspace_name=ws_name
+=======
+                self._answer_sandbox_query_traced(
+                    query=q, chunks=list(chunks), workspace_name=ws_name
+>>>>>>> Stashed changes
                 )
                 for q in questions
             ]
-            rag_answers = await asyncio.gather(*rag_tasks)
+            rag_results = await asyncio.gather(*rag_tasks)
+            rag_answers = [ans for ans, _ in rag_results]
             t2_ms = round((time.perf_counter() - t2_start) * 1000, 2)
+            # Matches the refusal sentence mandated by the verification_sandbox_rag prompt.
+            unanswered = sum(
+                1
+                for ans, src in rag_results
+                if src == "llm" and "không đề cập" in ans.lower()
+            )
+            if unanswered:
+                step2_status = "failed"
+                step2_summary = f"{unanswered}/{len(rag_answers)} questions could not be answered from the document"
+            elif any(src != "llm" for _, src in rag_results):
+                step2_status = "skipped"
+                step2_summary = f"LLM unavailable; {len(rag_answers)} answers taken verbatim from top chunks"
+            else:
+                step2_status = "success"
+                step2_summary = (
+                    f"{len(rag_answers)} answers retrieved and generated in parallel"
+                )
             trace_steps.append(
                 AgentHandOffStep(
                     step_order=2,
@@ -432,9 +530,9 @@ class VerificationService:
                     to_agent="SandboxRAGAgent",
                     action="answer_synthetic_questions",
                     input_summary=f"{len(questions)} synthetic questions",
-                    output_summary=f"{len(rag_answers)} answers retrieved and generated in parallel",
+                    output_summary=step2_summary,
                     latency_ms=t2_ms,
-                    status="success",
+                    status=step2_status,
                     timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(),
                 )
             )
@@ -494,8 +592,14 @@ class VerificationService:
 
             avg_score = round(total_score / max(1, len(qa_pairs)), 2)
             report.faithfulness_score = avg_score
+            judge_failed = has_failed or avg_score < 0.60
+            judge_verdict = (
+                "failed"
+                if judge_failed
+                else "warning" if has_warning or avg_score < 0.85 else "passed"
+            )
 
-            if has_failed or avg_score < 0.60:
+            if judge_failed or "failed" in (step1_status, step2_status):
                 report.status = "failed"
                 doc.status = "failed"
             elif has_warning or avg_score < 0.85:
@@ -513,9 +617,9 @@ class VerificationService:
                     to_agent="FaithfulnessJudgeAgent",
                     action="evaluate_faithfulness",
                     input_summary=f"{len(qa_pairs)} RAG answers vs ground truth",
-                    output_summary=f"Faithfulness score: {avg_score} ({report.status})",
+                    output_summary=f"Faithfulness score: {avg_score} ({judge_verdict})",
                     latency_ms=t3_ms,
-                    status="success" if report.status != "failed" else "failed",
+                    status="failed" if judge_failed else "success",
                     timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(),
                 )
             )

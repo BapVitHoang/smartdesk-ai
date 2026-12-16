@@ -19,6 +19,11 @@ import {
   ToastNotifier,
   notifyFallback,
   fetchWithTimeout,
+<<<<<<< Updated upstream
+=======
+  getAuthHeaders,
+  isMockEnabled,
+>>>>>>> Stashed changes
 } from './client';
 
 let localFallbackDocuments: DocumentItem[] = [...INITIAL_DOCUMENTS];
@@ -52,24 +57,24 @@ export async function getKnowledgeArticle(
   }
 
   // Attempt backend API call with candidate doc_ids
-  for (const candidate of candidates) {
-    try {
-      const res = await fetchWithTimeout(
-        `${API_BASE_URL}/knowledge/${encodeURIComponent(candidate)}`,
-        { method: 'GET' },
-        3000
-      );
-      if (res.ok) {
-        const article: KnowledgeArticle = await res.json();
-        return article;
+  if (!isMockEnabled()) {
+    for (const candidate of candidates) {
+      try {
+        const res = await fetchWithTimeout(
+          `${API_BASE_URL}/knowledge/${encodeURIComponent(candidate)}`,
+          { method: 'GET' },
+          3000
+        );
+        if (res.ok) {
+          const article: KnowledgeArticle = await res.json();
+          return article;
+        }
+      } catch {
+        // Continue to next candidate or fallback
       }
-    } catch {
-      // Continue to next candidate or fallback
     }
+    toastFn('Đang xem bài viết từ kho tri thức nội bộ SmartDesk (Chế độ Ngoại tuyến).', 'info');
   }
-
-  // Fallback to local INITIAL_FAQ_ARTICLES
-  toastFn('Đang xem bài viết từ kho tri thức nội bộ SmartDesk (Chế độ Ngoại tuyến).', 'info');
 
   const localMatch = INITIAL_FAQ_ARTICLES.find((art) => {
     const artId = art.doc_id.toLowerCase();
@@ -96,6 +101,9 @@ export async function getDocuments(
   workspaceId: number,
   onToast?: ToastNotifier
 ): Promise<DocumentItem[]> {
+  if (isMockEnabled()) {
+    return localFallbackDocuments.filter((d) => d.workspace_id === workspaceId);
+  }
   try {
     const res = await fetchWithTimeout(
       `${API_BASE_URL}/workspaces/${workspaceId}/documents`,
@@ -120,6 +128,18 @@ export async function getDocumentChunks(
   documentId: number,
   onToast?: ToastNotifier
 ): Promise<DocumentChunk[]> {
+  if (isMockEnabled()) {
+    return [
+      {
+        id: 1,
+        chunk_id: `doc-${documentId}-chk-1`,
+        chunk_index: 0,
+        page_number: 1,
+        title: `Tài liệu #${documentId} - Đoạn 1`,
+        content: 'Nội dung trích đoạn hiển thị từ kho tri thức tĩnh SmartDesk AI.',
+      },
+    ];
+  }
   try {
     const res = await fetchWithTimeout(
       `${API_BASE_URL}/documents/${documentId}/chunks`,
@@ -231,8 +251,14 @@ export async function verifyDocument(
   try {
     const res = await fetchWithTimeout(
       `${API_BASE_URL}/documents/${documentId}/verify`,
+<<<<<<< Updated upstream
       { method: 'POST' },
       15000
+=======
+      { method: 'POST', headers },
+      // 3 sequential agent stages, each may make several LLM calls (4s timeout + retries).
+      60000
+>>>>>>> Stashed changes
     );
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
@@ -260,6 +286,12 @@ export async function getVerificationReport(
   documentId: number,
   onToast?: ToastNotifier
 ): Promise<VerificationReport> {
+  if (isMockEnabled()) {
+    if (localFallbackReports[documentId]) {
+      return localFallbackReports[documentId];
+    }
+    throw new Error('Chưa có báo cáo sát hạch cho tài liệu này.');
+  }
   try {
     const res = await fetchWithTimeout(
       `${API_BASE_URL}/documents/${documentId}/verification-report`,

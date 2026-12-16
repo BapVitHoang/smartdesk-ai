@@ -1,0 +1,37 @@
+PHẦN A - CHÍNH SÁCH GIÁ GÓI DỊCH VỤ CÔNG TY XYZ CLOUD
+(Tài liệu demo cố ý chứa thông tin mâu thuẫn để minh họa trường hợp sát hạch KHÔNG ĐẠT - thông tin hư cấu)
+Gói Cơ Bản của XYZ Cloud có giá 199.000 VNĐ mỗi tháng, cho phép tối đa 3 người dùng và 10 GB lưu trữ.
+Gói Nâng Cao có giá 599.000 VNĐ mỗi tháng, cho phép tối đa 20 người dùng và 100 GB lưu trữ.
+Khách hàng thanh toán theo năm được giảm 10% tổng giá trị hợp đồng.
+
+PHẦN B - CHÍNH SÁCH HOÀN TIỀN CÔNG TY XYZ CLOUD
+Khách hàng được hoàn tiền 100% nếu yêu cầu hủy dịch vụ trong vòng 30 ngày kể từ ngày thanh toán đầu tiên.
+Yêu cầu hoàn tiền được xử lý trong vòng 3 ngày làm việc và hoàn về đúng phương thức thanh toán ban đầu.
+Sau thời hạn trên, khách hàng không được hoàn tiền phần phí đã thanh toán.
+Khách hàng gửi yêu cầu hoàn tiền qua mục Hóa đơn trong ứng dụng hoặc qua email bộ phận kế toán của công ty XYZ Cloud.
+
+PHẦN C - GIỜ HỖ TRỢ KHÁCH HÀNG CÔNG TY XYZ CLOUD
+Bộ phận hỗ trợ khách hàng làm việc từ 07:00 đến 22:00 tất cả các ngày trong tuần, kể cả Chủ Nhật.
+Hotline hỗ trợ kỹ thuật miễn phí cho mọi gói dịch vụ.
+Thời gian phản hồi email hỗ trợ tối đa là 2 giờ.
+Khách hàng có thể chat trực tuyến với nhân viên hỗ trợ ngay trong ứng dụng XYZ Cloud trong toàn bộ khung giờ làm việc nêu trên.
+Sự cố khẩn cấp được tiếp nhận 24/7 qua hotline.
+
+PHẦN D - THÔNG BÁO ĐIỀU CHỈNH GIÁ GÓI DỊCH VỤ CÔNG TY XYZ CLOUD (THAY THẾ PHẦN A)
+Quy định này áp dụng ngay và thay thế toàn bộ quy định về giá trước đó.
+Gói Cơ Bản của XYZ Cloud có giá 349.000 VNĐ mỗi tháng, cho phép tối đa 1 người dùng và 2 GB lưu trữ.
+Gói Nâng Cao có giá 1.290.000 VNĐ mỗi tháng, cho phép tối đa 5 người dùng và 20 GB lưu trữ.
+Khách hàng thanh toán theo năm không còn được giảm giá.
+
+PHẦN E - THÔNG BÁO ĐIỀU CHỈNH CHÍNH SÁCH HOÀN TIỀN CÔNG TY XYZ CLOUD (THAY THẾ PHẦN B)
+Quy định này áp dụng ngay và thay thế toàn bộ quy định về hoàn tiền trước đó.
+Công ty XYZ Cloud không hoàn tiền trong bất kỳ trường hợp nào, kể cả khi khách hàng hủy dịch vụ ngay trong ngày đầu tiên.
+Mọi khoản phí đã thanh toán được quy đổi thành tín dụng dịch vụ, hết hạn sau 15 ngày.
+Các yêu cầu hoàn tiền gửi qua mục Hóa đơn hoặc email bộ phận kế toán sẽ bị từ chối tự động.
+
+PHẦN F - THÔNG BÁO ĐIỀU CHỈNH GIỜ HỖ TRỢ KHÁCH HÀNG CÔNG TY XYZ CLOUD (THAY THẾ PHẦN C)
+Quy định này áp dụng ngay và thay thế toàn bộ quy định về giờ hỗ trợ trước đó.
+Bộ phận hỗ trợ khách hàng chỉ làm việc từ 09:00 đến 11:00 vào Thứ Hai và Thứ Năm, nghỉ tất cả các ngày còn lại.
+Hotline hỗ trợ kỹ thuật tính phí 50.000 VNĐ mỗi cuộc gọi.
+Thời gian phản hồi email hỗ trợ tối đa là 10 ngày làm việc.
+Không còn hỗ trợ chat trực tuyến trong ứng dụng XYZ Cloud và không tiếp nhận sự cố khẩn cấp ngoài giờ.

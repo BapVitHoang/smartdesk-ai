@@ -19,6 +19,11 @@ import {
   notifyFallback,
   fetchWithTimeout,
   getAuthHeaders,
+<<<<<<< Updated upstream
+=======
+  getAuthToken,
+  isMockEnabled,
+>>>>>>> Stashed changes
 } from './client';
 
 // Status Mapping Helpers
@@ -105,6 +110,50 @@ export async function createTicket(
 ): Promise<Ticket> {
   const toastFn = onToast || notifyFallback;
 
+<<<<<<< Updated upstream
+=======
+  if (isMockEnabled()) {
+    const randomCode = `TICK-${Math.floor(1000 + Math.random() * 9000)}`;
+    const slaCommitment =
+      formData.priority === 'Urgent'
+        ? '2 giờ làm việc (Cam kết SLA P1)'
+        : formData.priority === 'High'
+        ? '4 giờ làm việc (Cam kết SLA P2)'
+        : formData.priority === 'Medium'
+        ? '8 giờ làm việc (Cam kết SLA P3)'
+        : '24 giờ làm việc (Cam kết SLA P4)';
+
+    const localTicket: Ticket = {
+      id: randomCode,
+      ticket_code: `#${randomCode}`,
+      customer: formData.fullName,
+      email: formData.email,
+      subject: formData.subject,
+      category: formData.category,
+      priority: formData.priority,
+      status: 'Open',
+      aiTag: `${formData.category.slice(0, 4)} / ${formData.priority}`,
+      ai_tags: [formData.category, formData.priority],
+      date: 'Vừa xong',
+      slaTime: slaCommitment,
+      summary: `Ticket tạo bởi ${formData.fullName}. Phân loại sơ bộ: ${formData.category}.`,
+      draftReply: `Xin chào ${formData.fullName}, SmartDesk AI đã tiếp nhận yêu cầu #${randomCode} về vấn đề "${formData.subject}". Đội ngũ kỹ thuật đang xử lý theo cam kết SLA ${slaCommitment}.`,
+      message: formData.message,
+    };
+
+    localFallbackTickets = [localTicket, ...localFallbackTickets];
+    return localTicket;
+  }
+
+  // REQ-SEC-03 / CR-DEVC-01: Authenticated ticket creation & prompt unauthenticated visitors
+  const token = getAuthToken();
+  if (!token) {
+    const authRequiredMsg = 'Vui lòng đăng nhập để gửi phiếu hỗ trợ kỹ thuật (yêu cầu Bearer auth).';
+    toastFn(authRequiredMsg, 'warning');
+    throw new ApiError(401, authRequiredMsg);
+  }
+
+>>>>>>> Stashed changes
   try {
     const res = await fetchWithTimeout(
       `${API_BASE_URL}/tickets`,
@@ -198,6 +247,35 @@ export async function getTickets(
 ): Promise<Ticket[]> {
   const toastFn = onToast || notifyFallback;
 
+  if (isMockEnabled()) {
+    let filtered = [...localFallbackTickets];
+    if (filters?.status) {
+      const targetStatus = mapBackendStatusToFrontend(filters.status).toLowerCase();
+      filtered = filtered.filter((t) => t.status.toLowerCase() === targetStatus || t.status.toLowerCase() === filters.status!.toLowerCase());
+    }
+    if (filters?.category) {
+      filtered = filtered.filter((t) => t.category.toLowerCase() === filters.category!.toLowerCase());
+    }
+    if (filters?.priority) {
+      filtered = filtered.filter((t) => t.priority.toLowerCase() === filters.priority!.toLowerCase());
+    }
+    if (filters?.search) {
+      const q = filters.search.toLowerCase();
+      filtered = filtered.filter(
+        (t) =>
+          t.subject.toLowerCase().includes(q) ||
+          t.customer.toLowerCase().includes(q) ||
+          t.id.toLowerCase().includes(q) ||
+          t.message.toLowerCase().includes(q)
+      );
+    }
+    lastTotalTicketCount = filtered.length;
+    return {
+      tickets: filtered,
+      totalCount: filtered.length,
+    };
+  }
+
   try {
     const params = new URLSearchParams();
     if (filters?.workspace_id !== undefined) params.append('workspace_id', String(filters.workspace_id));
@@ -249,6 +327,13 @@ export async function deleteTicket(
   const toastFn = onToast || notifyFallback;
   const cleanId = String(ticketId).replace(/^#/, '');
 
+  if (isMockEnabled()) {
+    localFallbackTickets = localFallbackTickets.filter(
+      (t) => t.id !== cleanId && t.ticket_code !== `#${cleanId}`
+    );
+    return true;
+  }
+
   try {
     const headers = getAuthHeaders();
     const res = await fetchWithTimeout(
@@ -295,6 +380,23 @@ export async function updateTicketStatus(
 ): Promise<Ticket> {
   const toastFn = onToast || notifyFallback;
   const cleanId = String(ticketId).replace(/^#/, '');
+
+  if (isMockEnabled()) {
+    let matchedTicket = localFallbackTickets.find(
+      (t) => t.id === cleanId || t.ticket_code === `#${cleanId}`
+    );
+    if (matchedTicket) {
+      matchedTicket = {
+        ...matchedTicket,
+        status,
+        draftReply: aiDraftReply !== undefined ? aiDraftReply : matchedTicket.draftReply,
+      };
+      localFallbackTickets = localFallbackTickets.map((t) =>
+        t.id === cleanId || t.ticket_code === `#${cleanId}` ? matchedTicket! : t
+      );
+      return matchedTicket;
+    }
+  }
 
   try {
     const backendStatus = mapFrontendStatusToBackend(status);
@@ -380,6 +482,22 @@ export async function regenerateAiDraft(
 ): Promise<Ticket> {
   const toastFn = onToast || notifyFallback;
   const cleanId = String(ticketId).replace(/^#/, '');
+
+  if (isMockEnabled()) {
+    let matched = localFallbackTickets.find(
+      (t) => t.id === cleanId || t.ticket_code === `#${cleanId}`
+    );
+    const generatedDraft = matched
+      ? `Xin chào ${matched.customer},\n\nSmartDesk AI Copilot đã xem xét lại yêu cầu hỗ trợ #${matched.id} của bạn về "${matched.subject}".\n\n1. Đội ngũ chuyên trách đã kích hoạt kiểm tra nhật ký bảo mật và quy trình đối soát.\n2. Vui lòng cung cấp thêm ảnh chụp màn hình hoặc mã lỗi cụ thể nếu có để chúng tôi xử lý nhanh nhất.\n\nTrân trọng,\nĐội ngũ Kỹ thuật SmartDesk AI`
+      : 'Xin chào, SmartDesk AI Copilot đã cập nhật câu trả lời đề xuất.';
+    if (matched) {
+      matched = { ...matched, draftReply: generatedDraft };
+      localFallbackTickets = localFallbackTickets.map((t) =>
+        t.id === cleanId || t.ticket_code === `#${cleanId}` ? matched! : t
+      );
+      return matched;
+    }
+  }
 
   try {
     const res = await fetchWithTimeout(

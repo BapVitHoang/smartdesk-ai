@@ -31,8 +31,8 @@ import {
 import { getRagResponse } from '../data';
 import { 
   sendChatMessage, 
-  streamChatMessage, 
-  confirmChatAction, 
+  streamChatMessage,
+  confirmChatAction,
   getKnowledgeArticle, 
   getWorkspaces 
 } from '../services/api';
@@ -261,7 +261,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
     const userText = chatInput.trim();
     const userMsg: ChatMessage = {
-      id: `user-${Date.now()}`,
+      id: `user-${Date.now()}`,                                               
       sender: 'user',
       text: userText,
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),

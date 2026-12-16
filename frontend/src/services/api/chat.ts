@@ -12,6 +12,7 @@ import {
   notifyFallback,
   fetchWithTimeout,
   getAuthHeaders,
+  isMockEnabled,
 } from './client';
 
 export interface ChatResult {
@@ -49,6 +50,22 @@ export async function sendChatMessage(
   onToast?: ToastNotifier
 ): Promise<ChatResult> {
   const startTime = performance.now();
+
+  if (isMockEnabled()) {
+    const localRag = getRagResponse(message, workspaceId || 1);
+    return {
+      response: localRag.text,
+      citations: localRag.citations.map((c) => ({
+        code: c.code,
+        link: c.link,
+      })),
+      bulletPoints: localRag.bulletPoints,
+      latency_ms: 280,
+      confidence: 0.92,
+      is_fallback: false,
+      escalation_recommended: false,
+    };
+  }
 
   try {
     const res = await fetchWithTimeout(
@@ -157,6 +174,22 @@ export async function streamChatMessage(
   onToast?: ToastNotifier
 ): Promise<ChatResult> {
   const startTime = performance.now();
+  if (isMockEnabled()) {
+    const localRag = getRagResponse(message, workspaceId || 1);
+    onDelta(localRag.text);
+    return {
+      response: localRag.text,
+      citations: localRag.citations.map((c) => ({
+        code: c.code,
+        link: c.link,
+      })),
+      bulletPoints: localRag.bulletPoints,
+      latency_ms: 240,
+      confidence: 0.92,
+      is_fallback: false,
+      escalation_recommended: false,
+    };
+  }
   try {
     const res = await fetch(`${API_BASE_URL}/chat/stream`, {
       method: 'POST',

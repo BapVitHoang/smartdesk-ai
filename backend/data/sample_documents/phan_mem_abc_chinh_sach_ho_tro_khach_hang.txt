@@ -1,0 +1,44 @@
+CHÍNH SÁCH HỖ TRỢ KHÁCH HÀNG & BẢNG GIÁ DỊCH VỤ - CÔNG TY PHẦN MỀM ABC
+(Tài liệu mẫu dùng cho mục đích demo SmartDesk AI - thông tin hư cấu)
+
+1. GIỚI THIỆU CÔNG TY
+Công ty Phần mềm ABC cung cấp giải pháp phần mềm quản lý doanh nghiệp dạng SaaS: ABC CRM (quản lý khách hàng), ABC HRM (quản lý nhân sự - tiền lương) và ABC POS (bán hàng đa kênh).
+Kênh hỗ trợ chính thức: Cổng hỗ trợ trực tuyến trong ứng dụng (mục "Trợ giúp"), email hỗ trợ kỹ thuật và hotline trong giờ hành chính.
+Giờ làm việc bộ phận hỗ trợ: 08:00 - 17:30, Thứ Hai đến Thứ Bảy (trừ ngày lễ, Tết). Sự cố khẩn cấp (hệ thống ngừng hoạt động) được tiếp nhận 24/7 với khách hàng gói Doanh nghiệp.
+
+2. BẢNG GIÁ CÁC GÓI DỊCH VỤ (Đã bao gồm VAT, tính theo tháng)
+- Gói Khởi Nghiệp (Starter): 299.000 VNĐ/tháng - tối đa 5 người dùng, 5 GB lưu trữ, hỗ trợ qua email.
+- Gói Chuyên Nghiệp (Pro): 899.000 VNĐ/tháng - tối đa 25 người dùng, 50 GB lưu trữ, hỗ trợ email + chat.
+- Gói Doanh Nghiệp (Enterprise): Liên hệ báo giá - không giới hạn người dùng, máy chủ riêng, hỗ trợ 24/7 và quản lý tài khoản riêng.
+- Thanh toán theo năm được giảm 15% so với thanh toán theo tháng.
+- Người dùng bổ sung ngoài hạn mức: 49.000 VNĐ/người dùng/tháng.
+
+3. DÙNG THỬ VÀ HOÀN TIỀN
+- Mọi gói Starter và Pro đều được dùng thử miễn phí 14 ngày, không cần thẻ thanh toán.
+- Hoàn tiền 100% nếu khách hàng yêu cầu hủy trong vòng 7 ngày kể từ ngày thanh toán đầu tiên.
+- Sau 7 ngày: không hoàn tiền phần đã thanh toán; dịch vụ tiếp tục hoạt động đến hết chu kỳ đã trả.
+- Hóa đơn điện tử được gửi tự động qua email trong vòng 24 giờ sau khi thanh toán thành công.
+
+4. TÀI KHOẢN VÀ ĐĂNG NHẬP
+- Quên mật khẩu: Bấm "Quên mật khẩu" tại màn hình đăng nhập, liên kết đặt lại có hiệu lực trong 30 phút.
+- Tài khoản bị khóa tạm thời 15 phút sau 5 lần nhập sai mật khẩu liên tiếp.
+- Bật xác thực hai lớp (2FA): Vào Cài đặt > Bảo mật > Xác thực hai lớp, hỗ trợ ứng dụng Google Authenticator hoặc Microsoft Authenticator.
+- Mất thiết bị 2FA: Quản trị viên công ty có thể đặt lại 2FA cho nhân viên; nếu chính quản trị viên mất thiết bị, cần gửi yêu cầu kèm xác minh danh tính tới bộ phận hỗ trợ.
+
+5. CAM KẾT THỜI GIAN PHẢN HỒI (SLA)
+- Mức Khẩn cấp (hệ thống ngừng hoạt động toàn bộ): phản hồi trong 2 giờ.
+- Mức Cao (lỗi chức năng chính, không có cách khắc phục tạm): phản hồi trong 4 giờ.
+- Mức Trung bình (lỗi chức năng phụ, có cách khắc phục tạm): phản hồi trong 8 giờ làm việc.
+- Mức Thấp (câu hỏi hướng dẫn, đề xuất tính năng): phản hồi trong 24 giờ làm việc.
+- Cam kết thời gian hoạt động (uptime): 99,5% mỗi tháng. Nếu không đạt, khách hàng được bồi hoàn 10% phí tháng đó dưới dạng tín dụng dịch vụ.
+
+6. SAO LƯU VÀ BẢO MẬT DỮ LIỆU
+- Dữ liệu được sao lưu tự động mỗi ngày và lưu giữ trong 30 ngày.
+- Khôi phục dữ liệu theo yêu cầu: miễn phí 1 lần/quý với gói Pro và Enterprise; gói Starter tính phí 500.000 VNĐ/lần.
+- Dữ liệu được mã hóa khi truyền tải (TLS 1.2+) và khi lưu trữ (AES-256).
+- Khi hủy dịch vụ, khách hàng có 30 ngày để xuất dữ liệu (Excel/CSV) trước khi dữ liệu bị xóa vĩnh viễn.
+
+7. CÁC TRƯỜNG HỢP NGOÀI PHẠM VI HỖ TRỢ MIỄN PHÍ
+- Tùy biến giao diện, viết báo cáo riêng hoặc tích hợp hệ thống bên thứ ba ngoài danh sách tích hợp sẵn (tính phí theo giờ công: 600.000 VNĐ/giờ).
+- Đào tạo trực tiếp tại văn phòng khách hàng (tính phí theo buổi, báo giá riêng).
+- Sự cố phát sinh do khách hàng tự ý chỉnh sửa dữ liệu qua API trái với tài liệu hướng dẫn.
