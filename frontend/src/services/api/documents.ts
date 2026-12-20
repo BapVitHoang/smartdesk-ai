@@ -19,11 +19,8 @@ import {
   ToastNotifier,
   notifyFallback,
   fetchWithTimeout,
-<<<<<<< Updated upstream
-=======
   getAuthHeaders,
   isMockEnabled,
->>>>>>> Stashed changes
 } from './client';
 
 let localFallbackDocuments: DocumentItem[] = [...INITIAL_DOCUMENTS];
@@ -249,16 +246,12 @@ export async function verifyDocument(
 ): Promise<VerificationReport> {
   const toastFn = onToast || notifyFallback;
   try {
+    const headers = getAuthHeaders();
     const res = await fetchWithTimeout(
       `${API_BASE_URL}/documents/${documentId}/verify`,
-<<<<<<< Updated upstream
-      { method: 'POST' },
-      15000
-=======
       { method: 'POST', headers },
       // 3 sequential agent stages, each may make several LLM calls (4s timeout + retries).
       60000
->>>>>>> Stashed changes
     );
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));

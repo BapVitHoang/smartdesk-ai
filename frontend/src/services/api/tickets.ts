@@ -19,11 +19,8 @@ import {
   notifyFallback,
   fetchWithTimeout,
   getAuthHeaders,
-<<<<<<< Updated upstream
-=======
   getAuthToken,
   isMockEnabled,
->>>>>>> Stashed changes
 } from './client';
 
 // Status Mapping Helpers
@@ -110,8 +107,6 @@ export async function createTicket(
 ): Promise<Ticket> {
   const toastFn = onToast || notifyFallback;
 
-<<<<<<< Updated upstream
-=======
   if (isMockEnabled()) {
     const randomCode = `TICK-${Math.floor(1000 + Math.random() * 9000)}`;
     const slaCommitment =
@@ -152,8 +147,6 @@ export async function createTicket(
     toastFn(authRequiredMsg, 'warning');
     throw new ApiError(401, authRequiredMsg);
   }
-
->>>>>>> Stashed changes
   try {
     const res = await fetchWithTimeout(
       `${API_BASE_URL}/tickets`,

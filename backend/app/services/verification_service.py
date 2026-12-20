@@ -43,7 +43,6 @@ class VerificationService:
         if document_id in self._trace_cache:
             return self._trace_cache[document_id]
 
-<<<<<<< Updated upstream
         now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
         count = max(1, item_count)
         return [
@@ -85,7 +84,6 @@ class VerificationService:
             ),
         ]
 
-=======
     @staticmethod
     def load_agent_trace(
         report: Optional[VerificationReport],
@@ -101,8 +99,6 @@ class VerificationService:
                 f"Invalid agent_trace_json on report {getattr(report, 'id', '?')}: {exc}"
             )
             return []
-                                                                                                                                                                                        
->>>>>>> Stashed changes
     @staticmethod
     def clean_json_response(raw_text: str) -> Any:
         """
@@ -170,18 +166,12 @@ class VerificationService:
             return [], "offline"
 
         from app.services.embedding_service import embedding_service
-<<<<<<< Updated upstream
-        if embedding_service.is_rate_limited() or llm_service.is_in_cooldown() or not llm_service.is_available():
-            return self._generate_rule_based_qa(chunks)
-=======
-
         if (
             embedding_service.is_rate_limited()
             or llm_service.is_in_cooldown()
             or not llm_service.is_available()
         ):
             return self._generate_rule_based_qa(chunks), "offline"
->>>>>>> Stashed changes
 
         selected_chunks = chunks[:3]
         context_text = "\n\n".join([f"Đoạn {i+1}: {c.content}" for i, c in enumerate(selected_chunks)])
@@ -205,14 +195,10 @@ class VerificationService:
                 if qa_list:
                     return qa_list[:3], "llm"
         except Exception as e:
-<<<<<<< Updated upstream
-            logger.warning(f"Synthetic QA generation via LLM failed: {e}. Using deterministic fallback QA.")
-=======
             logger.warning(
                 f"Synthetic QA generation via LLM failed: {e}. Using deterministic fallback QA."
             )
             return self._generate_rule_based_qa(chunks), "llm_error"
->>>>>>> Stashed changes
 
         logger.warning("LLM returned no usable synthetic QA pairs for this document.")
         return self._generate_rule_based_qa(chunks), "llm_no_questions"
@@ -399,15 +385,10 @@ class VerificationService:
 
         try:
             if not llm_service.is_in_cooldown() and llm_service.is_available():
-<<<<<<< Updated upstream
-                resp, _ = await llm_service.generate_response(prompt=prompt, temperature=0.1)
-                return resp.strip()
-=======
                 resp, _ = await llm_service.generate_response(
                     prompt=prompt, temperature=0.1
                 )
                 return resp.strip(), "llm"
->>>>>>> Stashed changes
         except Exception as e:
             logger.warning(f"Sandbox LLM answer generation failed: {e}")
 
@@ -490,15 +471,8 @@ class VerificationService:
                     ws_name = ws_obj.name
 
             rag_tasks = [
-<<<<<<< Updated upstream
-                self.answer_sandbox_query(
-                    query=q,
-                    chunks=list(chunks),
-                    workspace_name=ws_name
-=======
                 self._answer_sandbox_query_traced(
                     query=q, chunks=list(chunks), workspace_name=ws_name
->>>>>>> Stashed changes
                 )
                 for q in questions
             ]

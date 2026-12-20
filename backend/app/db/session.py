@@ -4,6 +4,7 @@ from typing import AsyncGenerator
 import json
 import logging
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from sqlalchemy.ext.asyncio import (
     create_async_engine,
     AsyncSession,
@@ -19,26 +20,44 @@ logger = logging.getLogger("smartdesk.db")
 
 
 def normalize_database_url(url: str) -> str:
-    """Ensure database connection URL uses an asynchronous driver."""
+    """Ensure database connection URL uses an asynchronous driver compatible with asyncpg/aiosqlite."""
     if url.startswith("postgresql://"):
-        return url.replace("postgresql://", "postgresql+asyncpg://", 1)
-    if url.startswith("postgres://"):
-        return url.replace("postgres://", "postgresql+asyncpg://", 1)
-    if url.startswith("sqlite:///") and not url.startswith("sqlite+aiosqlite:///"):
+        url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
+    elif url.startswith("postgres://"):
+        url = url.replace("postgres://", "postgresql+asyncpg://", 1)
+    elif url.startswith("sqlite:///") and not url.startswith("sqlite+aiosqlite:///"):
         return url.replace("sqlite:///", "sqlite+aiosqlite:///", 1)
+
+    if url.startswith("postgresql+asyncpg://"):
+        parts = urlsplit(url)
+        query_items = [
+            (k, v)
+            for k, v in parse_qsl(parts.query, keep_blank_values=True)
+            if k.lower() not in ("sslmode", "channel_binding")
+        ]
+        url = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query_items), parts.fragment))
     return url
 
 
 def create_engine_and_factory(url: str):
     """Factory helper to build async engine and session factory."""
+    needs_ssl = "sslmode=require" in url.lower() or "neon.tech" in url.lower()
     norm_url = normalize_database_url(url)
     kwargs = {"echo": settings.DEBUG}
     if "sqlite" in norm_url:
         kwargs["connect_args"] = {"check_same_thread": False}
     else:
         kwargs["pool_pre_ping"] = True
-        kwargs["pool_size"] = 10
-        kwargs["max_overflow"] = 20
+        kwargs["pool_size"] = 5
+        kwargs["max_overflow"] = 5
+        connect_args = {}
+        if needs_ssl:
+            connect_args["ssl"] = "require"
+        if "neon.tech" in url.lower() or "pooler" in url.lower():
+            # PgBouncer transaction pooling requires disabling asyncpg prepared statement cache
+            connect_args["statement_cache_size"] = 0
+        if connect_args:
+            kwargs["connect_args"] = connect_args
 
     eng = create_async_engine(norm_url, **kwargs)
     factory = async_sessionmaker(
@@ -80,6 +99,8 @@ async def init_db() -> None:
     from app.models.workspace import Workspace  # noqa: F401
     from app.models.document import Document  # noqa: F401
     from app.models.verification import VerificationReport, VerificationItem  # noqa: F401
+    from app.models.user import User  # noqa: F401
+    from app.models.ai_usage import AIUsageLog  # noqa: F401
 
     def _migrate_sqlite_columns(sync_conn):
         try:

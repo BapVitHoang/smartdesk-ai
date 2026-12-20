@@ -9,11 +9,8 @@ import {
   ToastNotifier,
   notifyFallback,
   fetchWithTimeout,
-<<<<<<< Updated upstream
-=======
   getAuthHeaders,
   isMockEnabled,
->>>>>>> Stashed changes
 } from './client';
 
 let localFallbackWorkspaces: Workspace[] = [...INITIAL_WORKSPACES];
@@ -39,8 +36,6 @@ export async function createWorkspace(
   payload: Partial<Workspace>,
   onToast?: ToastNotifier
 ): Promise<Workspace> {
-<<<<<<< Updated upstream
-=======
   const toastFn = onToast || notifyFallback;
   if (isMockEnabled()) {
     const newWs: Workspace = {
@@ -56,7 +51,6 @@ export async function createWorkspace(
     localFallbackWorkspaces.push(newWs);
     return newWs;
   }
->>>>>>> Stashed changes
   try {
     const res = await fetchWithTimeout(
       `${API_BASE_URL}/workspaces`,
@@ -97,8 +91,6 @@ export async function updateWorkspace(
   payload: Partial<Workspace>,
   onToast?: ToastNotifier
 ): Promise<Workspace> {
-<<<<<<< Updated upstream
-=======
   const toastFn = onToast || notifyFallback;
   if (isMockEnabled()) {
     const idx = localFallbackWorkspaces.findIndex((w) => w.id === id);
@@ -107,7 +99,6 @@ export async function updateWorkspace(
       return localFallbackWorkspaces[idx];
     }
   }
->>>>>>> Stashed changes
   try {
     const res = await fetchWithTimeout(
       `${API_BASE_URL}/workspaces/${id}`,

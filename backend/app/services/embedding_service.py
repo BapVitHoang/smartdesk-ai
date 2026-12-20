@@ -164,17 +164,19 @@ class EmbeddingService:
         return [self.generate_pseudo_embedding(t) for t in texts]
 
     async def _call_gemini_embedding(self, text: str) -> List[float]:
-        """Synchronous wrapper for Gemini Embedding SDK calls."""
+        """Synchronous wrapper for Gemini Embedding SDK calls (768-dim Matryoshka for pgvector)."""
         if self._sdk_type == "genai":
             def _sync_call() -> List[float]:
+                from google.genai import types
                 result = self._client.models.embed_content(
                     model=self.model_name,
-                    contents=text
+                    contents=text,
+                    config=types.EmbedContentConfig(output_dimensionality=768),
                 )
                 if hasattr(result, "embedding") and result.embedding:
-                    return result.embedding.values or []
+                    return list(result.embedding.values or [])[:768]
                 if hasattr(result, "embeddings") and result.embeddings:
-                    return result.embeddings[0].values or []
+                    return list(result.embeddings[0].values or [])[:768]
                 return []
             emb = await asyncio.to_thread(_sync_call)
             return emb if emb else self.generate_pseudo_embedding(text)
@@ -184,9 +186,10 @@ class EmbeddingService:
                 result = self._client.embed_content(
                     model=f"models/{self.model_name}",
                     content=text,
-                    task_type="retrieval_document"
+                    task_type="retrieval_document",
+                    output_dimensionality=768,
                 )
-                return result.get("embedding", [])
+                return list(result.get("embedding", []))[:768]
             emb = await asyncio.to_thread(_sync_call)
             return emb if emb else self.generate_pseudo_embedding(text)
 

@@ -57,20 +57,15 @@ export async function loginDemo(email: string): Promise<AuthTokenResponse> {
   }
   try {
     const res = await fetchWithTimeout(
-      `${API_BASE_URL}/auth/demo-login`,
+      `${API_BASE_URL}/auth/oauth2/login`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email, provider: 'demo' }),
       },
       4000
     );
 
-<<<<<<< Updated upstream
-  const data: AuthTokenResponse = await res.json();
-  setAuthToken(data.access_token);
-  return data;
-=======
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new ApiError(res.status, err.detail || 'Đăng nhập demo thất bại');
@@ -93,7 +88,6 @@ export async function loginDemo(email: string): Promise<AuthTokenResponse> {
     if (err instanceof ApiError) throw err;
     return buildMockAuth(email);
   }
->>>>>>> Stashed changes
 }
 
 export async function loginWithGoogle(idToken: string): Promise<AuthTokenResponse> {
