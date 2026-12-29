@@ -11,18 +11,74 @@ import {
   notifyFallback,
   fetchWithTimeout,
   getAuthHeaders,
+  isMockEnabled,
+  isNetworkError,
 } from './client';
 
-let localFallbackWorkspaces: Workspace[] = [...INITIAL_WORKSPACES];
+const WORKSPACES_STORAGE_KEY = 'smartdesk_fallback_workspaces_v1';
+const REQUEST_TIMEOUT_MS = 12000;
+
+function generateLocalId(): number {
+  return Math.floor(100000 + Math.random() * 899999);
+}
+
+function loadFallbackWorkspaces(): Workspace[] {
+  try {
+    const raw = localStorage.getItem(WORKSPACES_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+    }
+  } catch {
+    // Ignore localStorage access or parse errors
+  }
+  return INITIAL_WORKSPACES.map((ws) => ({ ...ws }));
+}
+
+function saveFallbackWorkspaces(list: Workspace[]): void {
+  try {
+    localStorage.setItem(WORKSPACES_STORAGE_KEY, JSON.stringify(list));
+  } catch {
+    // Ignore localStorage quota or private-mode errors
+  }
+}
+
+function parseErrorDetail(err: any, status: number): string {
+  if (typeof err?.detail === 'string') return err.detail;
+  if (Array.isArray(err?.detail)) {
+    return err.detail.map((d: any) => d?.msg || String(d)).join('; ');
+  }
+  return `HTTP ${status}`;
+}
+
+let localFallbackWorkspaces: Workspace[] = loadFallbackWorkspaces();
 
 export async function getWorkspaces(onToast?: ToastNotifier): Promise<Workspace[]> {
   try {
-    const res = await fetchWithTimeout(`${API_BASE_URL}/workspaces`, { method: 'GET' }, 3500);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const res = await fetchWithTimeout(
+      `${API_BASE_URL}/workspaces`,
+      { method: 'GET' },
+      REQUEST_TIMEOUT_MS
+    );
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new ApiError(res.status, parseErrorDetail(err, res.status));
+    }
     const data: Workspace[] = await res.json();
     localFallbackWorkspaces = [...data];
+    saveFallbackWorkspaces(localFallbackWorkspaces);
     return [...data];
-  } catch {
+  } catch (error: any) {
+    if (error instanceof ApiError && !isNetworkError(error)) {
+      const toastFn = onToast || notifyFallback;
+      toastFn(
+        `Không thể tải danh sách doanh nghiệp (${error.detail}). Đang dùng dữ liệu cục bộ.`,
+        'warning'
+      );
+      return [...localFallbackWorkspaces];
+    }
     const toastFn = onToast || notifyFallback;
     toastFn('Chế độ ngoại tuyến: Nạp danh sách doanh nghiệp cục bộ.', 'info');
     return [...localFallbackWorkspaces];
@@ -38,6 +94,32 @@ export async function createWorkspace(
   const cleanName = (payload.name || '').trim();
   const cleanPayload = { ...payload, slug: cleanSlug, name: cleanName };
 
+  const buildLocalWorkspace = (): Workspace => {
+    const id = generateLocalId();
+    return {
+      id,
+      slug: cleanSlug || `ws-${id}`,
+      name: cleanName || 'Doanh Nghiệp Mới',
+      industry: (payload.industry || 'Chung').trim() || 'Chung',
+      persona_name: (payload.persona_name || 'AI Assistant').trim() || 'AI Assistant',
+      tone_of_voice: (payload.tone_of_voice || 'Chuyên nghiệp').trim() || 'Chuyên nghiệp',
+      business_rules: (payload.business_rules || '').trim(),
+      created_at: new Date().toISOString(),
+    };
+  };
+
+  if (isMockEnabled()) {
+    if (!cleanSlug || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(cleanSlug)) {
+      throw new ApiError(400, 'Mã slug không hợp lệ. Chỉ dùng chữ thường, số và dấu gạch ngang.');
+    }
+    if (localFallbackWorkspaces.some((w) => w.slug.toLowerCase() === cleanSlug)) {
+      throw new ApiError(400, `Slug '${cleanSlug}' đã tồn tại trong hệ thống.`);
+    }
+    const newWs = buildLocalWorkspace();
+    localFallbackWorkspaces = [...localFallbackWorkspaces, newWs];
+    saveFallbackWorkspaces(localFallbackWorkspaces);
+    return newWs;
+  }
   try {
     const headers = getAuthHeaders({ 'Content-Type': 'application/json' });
     const res = await fetchWithTimeout(
@@ -47,21 +129,21 @@ export async function createWorkspace(
         headers,
         body: JSON.stringify(cleanPayload),
       },
-      4000
+      REQUEST_TIMEOUT_MS
     );
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new ApiError(res.status, err.detail || `Lỗi tạo workspace: HTTP ${res.status}`);
+      throw new ApiError(res.status, parseErrorDetail(err, res.status));
     }
     const data: Workspace = await res.json();
     localFallbackWorkspaces = [
       ...localFallbackWorkspaces.filter((w) => w.id !== data.id && w.slug !== data.slug),
       data,
     ];
+    saveFallbackWorkspaces(localFallbackWorkspaces);
     return data;
   } catch (error: any) {
-    if (error instanceof ApiError) {
-      toastFn(error.detail || `Lỗi tạo doanh nghiệp: HTTP ${error.statusCode}`, 'warning');
+    if (error instanceof ApiError || !isNetworkError(error)) {
       throw error;
     }
     if (!cleanSlug || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(cleanSlug)) {
@@ -74,18 +156,10 @@ export async function createWorkspace(
       toastFn(msg, 'warning');
       throw new ApiError(400, msg);
     }
-    toastFn(`Tạo doanh nghiệp cục bộ: ${error.message || ''}`, 'warning');
-    const newWs: Workspace = {
-      id: Date.now(),
-      slug: cleanSlug,
-      name: cleanName || 'Doanh Nghiệp Mới',
-      industry: (payload.industry || 'Chung').trim() || 'Chung',
-      persona_name: (payload.persona_name || 'AI Assistant').trim() || 'AI Assistant',
-      tone_of_voice: (payload.tone_of_voice || 'Chuyên nghiệp').trim() || 'Chuyên nghiệp',
-      business_rules: (payload.business_rules || '').trim(),
-      created_at: new Date().toISOString(),
-    };
+    toastFn(`Tạo doanh nghiệp cục bộ: ${error?.message || 'Mất kết nối máy chủ'}`, 'warning');
+    const newWs = buildLocalWorkspace();
     localFallbackWorkspaces = [...localFallbackWorkspaces, newWs];
+    saveFallbackWorkspaces(localFallbackWorkspaces);
     return newWs;
   }
 }
@@ -96,6 +170,22 @@ export async function updateWorkspace(
   onToast?: ToastNotifier
 ): Promise<Workspace> {
   const toastFn = onToast || notifyFallback;
+  const applyLocalUpdate = (): Workspace => {
+    const idx = localFallbackWorkspaces.findIndex((w) => w.id === id);
+    if (idx === -1) {
+      throw new ApiError(404, 'Không tìm thấy doanh nghiệp.');
+    }
+    const updated = { ...localFallbackWorkspaces[idx], ...payload };
+    localFallbackWorkspaces = localFallbackWorkspaces.map((w) =>
+      w.id === id ? updated : w
+    );
+    saveFallbackWorkspaces(localFallbackWorkspaces);
+    return updated;
+  };
+
+  if (isMockEnabled()) {
+    return applyLocalUpdate();
+  }
   try {
     const headers = getAuthHeaders({ 'Content-Type': 'application/json' });
     const res = await fetchWithTimeout(
@@ -105,29 +195,24 @@ export async function updateWorkspace(
         headers,
         body: JSON.stringify(payload),
       },
-      4000
+      REQUEST_TIMEOUT_MS
     );
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new ApiError(res.status, err.detail || `Lỗi cập nhật workspace: HTTP ${res.status}`);
+      throw new ApiError(res.status, parseErrorDetail(err, res.status));
     }
     const updated: Workspace = await res.json();
-    const idx = localFallbackWorkspaces.findIndex((w) => w.id === id);
-    if (idx !== -1) {
-      localFallbackWorkspaces[idx] = updated;
-    }
+    const exists = localFallbackWorkspaces.some((w) => w.id === updated.id);
+    localFallbackWorkspaces = exists
+      ? localFallbackWorkspaces.map((w) => (w.id === updated.id ? updated : w))
+      : [...localFallbackWorkspaces, updated];
+    saveFallbackWorkspaces(localFallbackWorkspaces);
     return updated;
   } catch (error: any) {
-    if (error instanceof ApiError) {
-      toastFn(error.detail || `Lỗi cập nhật doanh nghiệp: HTTP ${error.statusCode}`, 'warning');
+    if (error instanceof ApiError || !isNetworkError(error)) {
       throw error;
     }
     toastFn('Đã cập nhật thông số doanh nghiệp (Chế độ Ngoại tuyến).', 'info');
-    const idx = localFallbackWorkspaces.findIndex((w) => w.id === id);
-    if (idx !== -1) {
-      localFallbackWorkspaces[idx] = { ...localFallbackWorkspaces[idx], ...payload };
-      return localFallbackWorkspaces[idx];
-    }
-    throw new Error('Workspace not found');
+    return applyLocalUpdate();
   }
 }

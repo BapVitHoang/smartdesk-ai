@@ -221,8 +221,12 @@ export const AgentDashboardView: React.FC<AgentDashboardViewProps> = ({
       onUpdateTicketStatus(selectedTicket.id, newStatus, agentReplyText);
       setSelectedTicket(updated);
       onToast(`Đã cập nhật trạng thái #${selectedTicket.id} sang ${newStatus}!`, 'info');
-    } catch {
+    } catch (err: any) {
       // Keep UI state synchronized with server truth; do not apply status change when API call fails
+      onToast(
+        err?.detail || err?.message || `Không thể cập nhật trạng thái #${selectedTicket.id}.`,
+        'error'
+      );
     }
   };
 

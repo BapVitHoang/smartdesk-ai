@@ -47,29 +47,34 @@ export default function App() {
     // 1. Register global toast notifier for API fallbacks
     registerApiToastHandler(showToast);
 
-    // 2. Fetch current logged-in user profile
-    getCurrentUser().then((user) => {
-      if (user) {
-        setCurrentUser(user);
-      }
-    });
+    let cancelled = false;
 
-    // 3. Fetch real-time tickets from FastAPI backend for the current workspace (limit: 50 for full seed)
-    const loadTicketsForWorkspace = async () => {
+    // 2. Initialize auth first to avoid startup race condition, then fetch workspace tickets
+    const initWorkspaceData = async () => {
       try {
+        const user = await getCurrentUser();
+        if (cancelled) return;
+        if (user) {
+          setCurrentUser(user);
+        }
+
         const remoteTickets = await getTickets({ workspace_id: currentWorkspaceId, limit: 50 }, showToast);
+        if (cancelled) return;
         if (remoteTickets && remoteTickets.length > 0) {
           setTickets(remoteTickets);
           setSelectedTicket(remoteTickets[0]);
         }
       } catch (err) {
-        console.warn('Backend unavailable, using initial sample data:', err);
+        if (!cancelled) {
+          console.warn('Backend unavailable, using initial sample data:', err);
+        }
       }
     };
 
-    loadTicketsForWorkspace();
+    initWorkspaceData();
 
     return () => {
+      cancelled = true;
       registerApiToastHandler(null);
     };
   }, [currentWorkspaceId]);

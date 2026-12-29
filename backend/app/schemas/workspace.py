@@ -12,6 +12,8 @@ _SLUG_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 class WorkspaceBase(BaseModel):
     """Base workspace attributes."""
 
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     slug: str = Field(..., min_length=2, max_length=64, description="Unique slug for the workspace")
     name: str = Field(..., min_length=2, max_length=128, description="Display name of the organization")
     industry: str = Field(..., min_length=2, max_length=128, description="Industry or domain domain")
@@ -46,10 +48,12 @@ class WorkspaceCreate(WorkspaceBase):
 class WorkspaceUpdate(BaseModel):
     """Payload to update an existing workspace."""
 
-    name: Optional[str] = None
-    industry: Optional[str] = None
-    persona_name: Optional[str] = None
-    tone_of_voice: Optional[str] = None
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: Optional[str] = Field(default=None, min_length=2, max_length=128)
+    industry: Optional[str] = Field(default=None, min_length=2, max_length=128)
+    persona_name: Optional[str] = Field(default=None, min_length=2, max_length=128)
+    tone_of_voice: Optional[str] = Field(default=None, min_length=2, max_length=255)
     business_rules: Optional[str] = None
 
     @field_validator("name", "industry", "persona_name", "tone_of_voice")
@@ -66,7 +70,7 @@ class WorkspaceUpdate(BaseModel):
 class WorkspaceResponse(WorkspaceBase):
     """Serialized workspace output."""
 
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True, str_strip_whitespace=True)
 
     id: int
     created_at: datetime
