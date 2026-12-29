@@ -3,6 +3,7 @@
 from typing import List
 import logging
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
@@ -43,8 +44,10 @@ async def create_workspace(
     db: AsyncSession = Depends(get_db),
 ) -> WorkspaceResponse:
     """Create a new domain workspace."""
-    # Prompt injection guardrail on persona and rules
+    # Prompt injection guardrail on all user-supplied workspace text fields
     for val, field_name in [
+        (payload.name, "name"),
+        (payload.industry, "industry"),
         (payload.persona_name, "persona_name"),
         (payload.tone_of_voice, "tone_of_voice"),
         (payload.business_rules, "business_rules"),
@@ -57,24 +60,32 @@ async def create_workspace(
                     detail=f"PROMPT_SECURITY_VIOLATION: Trường {field_name} chứa ký tự hoặc mẫu độc hại ({reason}).",
                 )
 
+    clean_slug = payload.slug.strip().lower()
     # Check if slug already exists
-    existing = await db.execute(select(Workspace).where(Workspace.slug == payload.slug))
+    existing = await db.execute(select(Workspace).where(Workspace.slug == clean_slug))
     if existing.scalar_one_or_none():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Slug '{payload.slug}' đã tồn tại trong hệ thống.",
+            detail=f"Slug '{clean_slug}' đã tồn tại trong hệ thống.",
         )
 
     ws = Workspace(
-        slug=payload.slug,
-        name=payload.name,
-        industry=payload.industry,
-        persona_name=payload.persona_name,
-        tone_of_voice=payload.tone_of_voice,
-        business_rules=payload.business_rules,
+        slug=clean_slug,
+        name=payload.name.strip(),
+        industry=payload.industry.strip(),
+        persona_name=payload.persona_name.strip(),
+        tone_of_voice=payload.tone_of_voice.strip(),
+        business_rules=(payload.business_rules or "").strip(),
     )
     db.add(ws)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Slug '{clean_slug}' đã tồn tại trong hệ thống.",
+        )
     await db.refresh(ws)
     logger.info(f"Created new workspace ID={ws.id} slug={ws.slug}")
     return WorkspaceResponse.model_validate(ws)
@@ -115,6 +126,8 @@ async def update_workspace(
     for field, val in update_data.items():
         if val is not None:
             if isinstance(val, str) and field in {
+                "name",
+                "industry",
                 "persona_name",
                 "tone_of_voice",
                 "business_rules",

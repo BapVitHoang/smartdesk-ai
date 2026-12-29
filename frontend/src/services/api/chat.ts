@@ -92,20 +92,9 @@ export async function sendChatMessage(
       snippet: c.snippet,
     }));
 
-    // Extract bullet points if present in response markdown
-    const bulletPoints: string[] = [];
-    const lines = data.response.split('\n');
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (/^[-*•]\s+/.test(trimmed) || /^\d+\.\s+/.test(trimmed)) {
-        bulletPoints.push(trimmed.replace(/^[-*•\d.]+\s+/, ''));
-      }
-    }
-
     return {
       response: data.response,
       citations,
-      bulletPoints: bulletPoints.length > 0 ? bulletPoints : undefined,
       latency_ms: elapsed,
       confidence: data.confidence,
       is_fallback: data.is_fallback,
@@ -168,8 +157,15 @@ export async function streamChatMessage(
       }),
     });
 
-    if (!res.ok || !res.body) {
-      // Fallback to regular chat if streaming endpoint not ready
+    if (!res.ok) {
+      if (res.status >= 400 && res.status < 500) {
+        const errData = await res.json().catch(() => ({}));
+        throw new ApiError(res.status, errData.detail || `Lỗi máy chủ: HTTP ${res.status}`);
+      }
+      // Fallback to regular chat if streaming endpoint returns 5xx
+      return await sendChatMessage(message, sessionId, workspaceId, onToast);
+    }
+    if (!res.body) {
       return await sendChatMessage(message, sessionId, workspaceId, onToast);
     }
 
@@ -248,20 +244,9 @@ export async function streamChatMessage(
 
     const elapsed = Math.round(performance.now() - startTime);
 
-    // Extract bullet points if present in response markdown
-    const bulletPoints: string[] = [];
-    const lines = accumulated.split('\n');
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (/^[-*•]\s+/.test(trimmed) || /^\d+\.\s+/.test(trimmed)) {
-        bulletPoints.push(trimmed.replace(/^[-*•\d.]+\s+/, ''));
-      }
-    }
-
     return {
       response: accumulated,
       citations,
-      bulletPoints: bulletPoints.length > 0 ? bulletPoints : undefined,
       latency_ms: elapsed,
       confidence,
       is_fallback: isFallback,
@@ -271,7 +256,12 @@ export async function streamChatMessage(
       tools_called: toolsCalled.length > 0 ? toolsCalled : undefined,
     };
   } catch (err) {
-    // If stream fails, fallback to standard sendChatMessage
+    if (err instanceof ApiError) {
+      const toastFn = onToast || notifyFallback;
+      toastFn(err.detail || `Lỗi máy chủ: HTTP ${err.statusCode}`, 'warning');
+      throw err;
+    }
+    // If stream fails due to network/stream error, fallback to standard sendChatMessage
     return await sendChatMessage(message, sessionId, workspaceId, onToast);
   }
 }

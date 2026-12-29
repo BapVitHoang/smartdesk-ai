@@ -23,15 +23,41 @@ export function notifyFallback(msg: string, type: ToastType = 'warning'): void {
 }
 
 // 3. API Error Definition
+export function formatApiErrorDetail(detail: any, fallback: string): string {
+  if (!detail) return fallback;
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail)) {
+    const messages = detail
+      .map((item) => {
+        if (typeof item === 'string') return item;
+        if (item && typeof item === 'object') {
+          const field = Array.isArray(item.loc)
+            ? item.loc.filter((p: any) => p !== 'body').join('.')
+            : '';
+          const msg = item.msg || item.message || JSON.stringify(item);
+          return field ? `${field}: ${msg}` : msg;
+        }
+        return String(item);
+      })
+      .filter(Boolean);
+    return messages.length > 0 ? messages.join('; ') : fallback;
+  }
+  if (typeof detail === 'object') {
+    return detail.message || detail.detail || fallback;
+  }
+  return String(detail);
+}
+
 export class ApiError extends Error {
   statusCode: number;
   detail: string;
 
-  constructor(statusCode: number, detail: string) {
-    super(detail || `HTTP ${statusCode}`);
+  constructor(statusCode: number, detail: any) {
+    const formatted = formatApiErrorDetail(detail, `HTTP ${statusCode}`);
+    super(formatted);
     this.name = 'ApiError';
     this.statusCode = statusCode;
-    this.detail = detail;
+    this.detail = formatted;
   }
 }
 

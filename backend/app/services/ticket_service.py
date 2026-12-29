@@ -3,6 +3,7 @@
 import re
 import logging
 from typing import List, Optional
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
@@ -100,12 +101,8 @@ class TicketService:
             f"{persona_name} - {ws_name}"
         )
 
-    async def create_ticket(self, db: AsyncSession, ticket_in: TicketCreate) -> Ticket:
-        """
-        Creates a new ticket, assigns #TICK-XXXX code, auto-tags, and pre-populates AI draft
-        using single-call ticket copilot structured output (REQ-15).
-        """
-        # Determine next sequence number by finding max existing code to avoid collision with seed data
+    async def _next_ticket_code(self, db: AsyncSession) -> str:
+        """Computes the next available #TICK-XXXX code from existing DB rows."""
         result = await db.execute(select(Ticket.ticket_code))
         existing_codes = result.scalars().all()
         max_num = 1000
@@ -121,7 +118,13 @@ class TicketService:
         while ticket_code in existing_set:
             sequence_num += 1
             ticket_code = f"#TICK-{sequence_num}"
+        return ticket_code
 
+    async def create_ticket(self, db: AsyncSession, ticket_in: TicketCreate) -> Ticket:
+        """
+        Creates a new ticket, assigns #TICK-XXXX code, auto-tags, and pre-populates AI draft
+        using single-call ticket copilot structured output (REQ-15).
+        """
         ws_id = ticket_in.workspace_id or 1
 
         # Calculate SLA response hours
@@ -171,27 +174,40 @@ class TicketService:
                 db=db
             )
 
-        db_ticket = Ticket(
-            workspace_id=ticket_in.workspace_id or 1,
-            ticket_code=ticket_code,
-            customer_name=ticket_in.customer_name,
-            customer_email=str(ticket_in.customer_email),
-            category=ticket_in.category,
-            priority=ticket_in.priority.value,
-            subject=ticket_in.subject,
-            description=ticket_in.description,
-            status="open",
-            ai_tags=ai_tags,
-            ai_draft_reply=ai_draft,
-            estimated_response_hours=sla_hours
-        )
+        # 2. Allocate ticket_code right before insert and retry on concurrent UNIQUE collisions
+        max_attempts = 20
+        last_err: Optional[Exception] = None
+        for attempt in range(max_attempts):
+            ticket_code = await self._next_ticket_code(db)
+            db_ticket = Ticket(
+                workspace_id=ws_id,
+                ticket_code=ticket_code,
+                customer_name=ticket_in.customer_name,
+                customer_email=str(ticket_in.customer_email),
+                category=ticket_in.category,
+                priority=ticket_in.priority.value,
+                subject=ticket_in.subject,
+                description=ticket_in.description,
+                status="open",
+                ai_tags=ai_tags,
+                ai_draft_reply=ai_draft,
+                estimated_response_hours=sla_hours
+            )
 
-        db.add(db_ticket)
-        await db.commit()
-        await db.refresh(db_ticket)
+            db.add(db_ticket)
+            try:
+                await db.commit()
+                await db.refresh(db_ticket)
+                logger.info(f"Created ticket {db_ticket.ticket_code} for {db_ticket.customer_email}")
+                return db_ticket
+            except IntegrityError as exc:
+                await db.rollback()
+                last_err = exc
+                logger.warning(
+                    f"Ticket code collision on {ticket_code} (attempt {attempt + 1}/{max_attempts}), retrying..."
+                )
 
-        logger.info(f"Created ticket {db_ticket.ticket_code} for {db_ticket.customer_email}")
-        return db_ticket
+        raise last_err if last_err else RuntimeError("Failed to allocate a unique ticket_code.")
 
 
 ticket_service = TicketService()

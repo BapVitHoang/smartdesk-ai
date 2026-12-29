@@ -9,6 +9,7 @@ import logging
 from app.schemas.ticket import TicketCreate, TicketUpdate, TicketResponse
 from app.models.ticket import Ticket
 from app.models.user import User
+from app.models.workspace import Workspace
 from app.services.ticket_service import ticket_service
 from app.core.exceptions import TicketNotFoundException
 from app.core.security import sanitize_input, check_prompt_injection
@@ -59,6 +60,15 @@ async def create_ticket(
                 detail=f"PROMPT_SECURITY_VIOLATION: Nội dung trường {field_name} không hợp lệ hoặc chứa mã độc prompt injection ({reason})."
             )
     ticket_in.description = sanitize_input(ticket_in.description)
+
+    # Validate that the referenced workspace actually exists (prevents orphaned tickets)
+    ws_id = ticket_in.workspace_id or 1
+    ws_check = await db.execute(select(Workspace.id).where(Workspace.id == ws_id))
+    if ws_check.scalar_one_or_none() is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Không tìm thấy Workspace với ID {ws_id}."
+        )
 
     created_ticket = await ticket_service.create_ticket(db, ticket_in)
     return TicketResponse.model_validate(created_ticket)

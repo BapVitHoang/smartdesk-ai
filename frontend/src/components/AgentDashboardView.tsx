@@ -103,8 +103,16 @@ export const AgentDashboardView: React.FC<AgentDashboardViewProps> = ({
     return timeB - timeA;
   });
 
-  // Server total count tracking via X-Total-Count header (MRG-DEF-09 / CONTRACTS.md §8.10)
+  // Server-side total count & paginated items tracking via X-Total-Count header
   const [serverTotalCount, setServerTotalCount] = useState<number>(getLastTotalTicketCount() || tickets.length);
+  const [serverPageMode, setServerPageMode] = useState<boolean>(false);
+
+  // Sync detail pane: if the selected ticket is filtered out, pick the first matching ticket or clear selection
+  useEffect(() => {
+    if (selectedTicket && !filteredTickets.some((t) => t.id === selectedTicket.id)) {
+      setSelectedTicket(filteredTickets[0] || null);
+    }
+  }, [filterType, selectedCategory, searchTerm, tickets]);
 
   useEffect(() => {
     const lastCount = getLastTotalTicketCount();
@@ -113,10 +121,66 @@ export const AgentDashboardView: React.FC<AgentDashboardViewProps> = ({
     }
   }, [tickets]);
 
-  // Page size 8 per UI layout; totalPages calculated from X-Total-Count
   const effectiveTotal = serverTotalCount > 0 ? serverTotalCount : sortedTickets.length;
   const totalPages = Math.max(1, Math.ceil(effectiveTotal / pageSize));
-  const paginatedTickets = sortedTickets.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  // When serverPageMode is active, `tickets` already holds the exact slice for `currentPage`.
+  const paginatedTickets = serverPageMode
+    ? sortedTickets
+    : sortedTickets.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  const fetchServerTickets = async (targetPage: number, silent = false) => {
+    setIsRefreshing(true);
+    try {
+      const filters: {
+        status?: string;
+        category?: string;
+        priority?: string;
+        search?: string;
+        workspace_id?: number;
+        sort_by?: string;
+        page?: number;
+        limit?: number;
+      } = { sort_by: sortBy, page: targetPage, limit: pageSize };
+      if (filterType === 'open') filters.status = 'open';
+      if (filterType === 'urgent') filters.priority = 'Urgent';
+      if (selectedCategory !== 'all') filters.category = selectedCategory;
+      if (searchTerm.trim()) filters.search = searchTerm.trim();
+      if (currentWorkspaceId) filters.workspace_id = currentWorkspaceId;
+
+      const { tickets: fresh, totalCount } = await getTicketsWithCount(filters, silent ? undefined : onToast);
+      setServerPageMode(true);
+      setServerTotalCount(totalCount);
+      if (setTickets) {
+        setTickets(fresh);
+      }
+      if (fresh.length === 0) {
+        setSelectedTicket(null);
+      } else if (!selectedTicket || !fresh.some((t) => t.id === selectedTicket.id)) {
+        setSelectedTicket(fresh[0]);
+      }
+      if (!silent) {
+        onToast('Đã cập nhật danh sách yêu cầu từ máy chủ.', 'success');
+      }
+      setLoadFailed(false);
+    } catch {
+      setServerPageMode(false);
+      setLoadFailed(true);
+      if (!silent) {
+        onToast('Không làm mới được danh sách yêu cầu. Kiểm tra kết nối rồi thử lại.', 'warning');
+      }
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
+  // Fetch matching tickets from backend whenever search/filter/sort/page/workspace changes
+  useEffect(() => {
+    if (dashboardView !== 'tickets') return;
+    const timer = setTimeout(() => {
+      fetchServerTickets(currentPage, true);
+    }, searchTerm.trim() ? 250 : 0);
+    return () => clearTimeout(timer);
+  }, [dashboardView, currentPage, filterType, selectedCategory, searchTerm, sortBy, currentWorkspaceId]);
 
   // Real list state; the header preview switcher (dev builds only) can still force a state for demos.
   const listState: UIState =
@@ -131,42 +195,7 @@ export const AgentDashboardView: React.FC<AgentDashboardViewProps> = ({
             : 'success';
 
   const handleRefreshTickets = async () => {
-    setIsRefreshing(true);
-    try {
-      const filters: {
-        status?: string;
-        category?: string;
-        priority?: string;
-        search?: string;
-        workspace_id?: number;
-        sort_by?: string;
-        limit?: number;
-      } = { sort_by: sortBy, limit: 50 };
-      if (filterType === 'open') filters.status = 'open';
-      if (filterType === 'urgent') filters.priority = 'Urgent';
-      if (selectedCategory !== 'all') filters.category = selectedCategory;
-      if (searchTerm.trim()) filters.search = searchTerm.trim();
-      if (currentWorkspaceId) filters.workspace_id = currentWorkspaceId;
-
-      const { tickets: fresh, totalCount } = await getTicketsWithCount(
-        Object.keys(filters).length > 0 ? filters : undefined,
-        onToast
-      );
-      if (setTickets && fresh && fresh.length > 0) {
-        setTickets(fresh);
-        setServerTotalCount(totalCount);
-        if (!selectedTicket || !fresh.some((t) => t.id === selectedTicket.id)) {
-          setSelectedTicket(fresh[0]);
-        }
-      }
-      onToast('Đã cập nhật danh sách yêu cầu từ máy chủ.', 'success');
-      setLoadFailed(false);
-    } catch {
-      setLoadFailed(true);
-      onToast('Không làm mới được danh sách yêu cầu. Kiểm tra kết nối rồi thử lại.', 'warning');
-    } finally {
-      setIsRefreshing(false);
-    }
+    await fetchServerTickets(currentPage, false);
   };
 
   const handleDeleteTicket = async (ticketId: string) => {

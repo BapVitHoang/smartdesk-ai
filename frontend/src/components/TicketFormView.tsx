@@ -129,11 +129,18 @@ export const TicketFormView: React.FC<TicketFormViewProps> = ({
     }
 
     if (name === 'email') {
-      // RFC compliant regex
+      const trimmed = (value || '').trim();
+      const localPart = trimmed.split('@')[0] || '';
+      // RFC compliant regex + reject leading/trailing/consecutive dots in local part
       const emailRegex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
-      if (!value || !value.trim()) {
+      if (!trimmed) {
         error = 'Vui lòng nhập địa chỉ email hợp lệ, ví dụ: user@example.com';
-      } else if (!emailRegex.test(value.trim())) {
+      } else if (
+        !emailRegex.test(trimmed) ||
+        localPart.startsWith('.') ||
+        localPart.endsWith('.') ||
+        localPart.includes('..')
+      ) {
         error = 'Vui lòng nhập địa chỉ email hợp lệ, ví dụ: user@example.com';
       }
     }
@@ -223,10 +230,18 @@ export const TicketFormView: React.FC<TicketFormViewProps> = ({
 
     try {
       const newTicketObj = await createTicket(formData, onToast);
+      const isOfflineSaved = Boolean(newTicketObj.ai_tags?.includes('Local Offline'));
 
       onTicketCreated(newTicketObj);
       setTicketCreatedSuccess(newTicketObj);
-      onToast(`Tạo Ticket ${newTicketObj.ticket_code || '#' + newTicketObj.id} thành công!`, 'success');
+      if (isOfflineSaved) {
+        onToast(
+          `Chưa lưu lên máy chủ! Phiếu tạm ${newTicketObj.ticket_code || '#' + newTicketObj.id} chỉ nằm ở bộ nhớ cục bộ và chưa gửi email.`,
+          'warning'
+        );
+      } else {
+        onToast(`Tạo Ticket ${newTicketObj.ticket_code || '#' + newTicketObj.id} thành công!`, 'success');
+      }
 
       // Reset form
       setFormData({
@@ -245,11 +260,13 @@ export const TicketFormView: React.FC<TicketFormViewProps> = ({
         // Warning toast already shown by createTicket
         return;
       }
-      onToast(
-        err?.detail ||
-          'Chưa gửi được yêu cầu vì không kết nối được máy chủ. Nội dung bạn nhập vẫn được giữ, hãy kiểm tra mạng rồi bấm Gửi lại.',
-        'error'
-      );
+      const errMsg =
+        typeof err?.detail === 'string'
+          ? err.detail
+          : typeof err?.message === 'string'
+          ? err.message
+          : 'Chưa gửi được yêu cầu vì không kết nối được máy chủ. Nội dung bạn nhập vẫn được giữ, hãy kiểm tra mạng rồi bấm Gửi lại.';
+      onToast(errMsg, 'error');
     } finally {
       setIsSubmitting(false);
     }
@@ -318,27 +335,60 @@ export const TicketFormView: React.FC<TicketFormViewProps> = ({
           </div>
         )}
 
-        {/* Success Banner if Ticket Created with SLA Commitment */}
-        {ticketCreatedSuccess && (
-          <div id="ticket-success-alert" className="bg-emerald-50 border border-emerald-300 rounded-2xl p-5 shadow-xs flex items-start justify-between">
+        {/* Success / Offline-Pending Banner if Ticket Created */}
+        {ticketCreatedSuccess && (() => {
+          const isOffline = Boolean(ticketCreatedSuccess.ai_tags?.includes('Local Offline'));
+          return (
+          <div
+            id="ticket-success-alert"
+            className={`${
+              isOffline
+                ? 'bg-amber-50 border-amber-300'
+                : 'bg-emerald-50 border-emerald-300'
+            } border rounded-2xl p-5 shadow-xs flex items-start justify-between`}
+          >
             <div className="flex items-start gap-3.5">
-              <div className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold text-base shrink-0 shadow-xs">
-                <Check className="w-5 h-5" />
+              <div
+                className={`w-10 h-10 rounded-full ${
+                  isOffline ? 'bg-amber-600' : 'bg-emerald-600'
+                } text-white flex items-center justify-center font-bold text-base shrink-0 shadow-xs`}
+              >
+                {isOffline ? <AlertCircle className="w-5 h-5" /> : <Check className="w-5 h-5" />}
               </div>
               <div>
                 <div className="flex items-center gap-2.5 flex-wrap">
-                  <h3 className="font-bold text-emerald-950 text-base">Đã gửi yêu cầu hỗ trợ</h3>
-                  <span className="font-mono bg-emerald-200/80 text-emerald-900 font-bold text-xs px-2.5 py-0.5 rounded-md border border-emerald-300">
+                  <h3 className={`font-bold text-base ${isOffline ? 'text-amber-950' : 'text-emerald-950'}`}>
+                    {isOffline ? 'Chưa lưu lên máy chủ (Chế độ ngoại tuyến)' : 'Đã gửi yêu cầu hỗ trợ'}
+                  </h3>
+                  <span
+                    className={`font-mono font-bold text-xs px-2.5 py-0.5 rounded-md border ${
+                      isOffline
+                        ? 'bg-amber-200/80 text-amber-900 border-amber-300'
+                        : 'bg-emerald-200/80 text-emerald-900 border-emerald-300'
+                    }`}
+                  >
                     {ticketCreatedSuccess.ticket_code || `#${ticketCreatedSuccess.id}`}
                   </span>
-                  <span className="text-[11px] font-semibold bg-white text-emerald-800 border border-emerald-300 px-2 py-0.5 rounded-md">
-                    Đã lưu hàng đợi Triage
+                  <span
+                    className={`text-[11px] font-semibold bg-white border px-2 py-0.5 rounded-md ${
+                      isOffline
+                        ? 'text-amber-800 border-amber-300'
+                        : 'text-emerald-800 border-emerald-300'
+                    }`}
+                  >
+                    {isOffline ? 'Chỉ lưu tạm cục bộ' : 'Đã lưu hàng đợi Triage'}
                   </span>
                 </div>
 
-                <p className="text-xs text-emerald-900 mt-1.5 leading-relaxed">
-                  Yêu cầu hỗ trợ về <strong>"{ticketCreatedSuccess.subject}"</strong> đã được chuyển giao thành công. Đội ngũ SmartDesk AI đã phân loại tự động và chuyển email xác nhận đến <strong>{ticketCreatedSuccess.email}</strong>.
-                </p>
+                {isOffline ? (
+                  <p className="text-xs text-amber-900 mt-1.5 leading-relaxed">
+                    Hiện <strong>không kết nối được máy chủ</strong>. Yêu cầu <strong>"{ticketCreatedSuccess.subject}"</strong> <strong>chưa được lưu vào cơ sở dữ liệu</strong> và <strong>chưa gửi email xác nhận</strong> đến <strong>{ticketCreatedSuccess.email}</strong>. Vui lòng thử gửi lại khi máy chủ hoạt động trở lại.
+                  </p>
+                ) : (
+                  <p className="text-xs text-emerald-900 mt-1.5 leading-relaxed">
+                    Yêu cầu hỗ trợ về <strong>"{ticketCreatedSuccess.subject}"</strong> đã được chuyển giao thành công. Đội ngũ SmartDesk AI đã phân loại tự động và chuyển email xác nhận đến <strong>{ticketCreatedSuccess.email}</strong>.
+                  </p>
+                )}
 
                 {/* AI Triage Tags */}
                 {ticketCreatedSuccess.ai_tags && ticketCreatedSuccess.ai_tags.length > 0 && (
@@ -398,7 +448,8 @@ export const TicketFormView: React.FC<TicketFormViewProps> = ({
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* Main Ticket Form Card */}
         <div className="bg-white border border-slate-300 rounded-2xl shadow-sm overflow-hidden">

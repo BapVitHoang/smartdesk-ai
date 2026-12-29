@@ -20,12 +20,12 @@ export async function getWorkspaces(onToast?: ToastNotifier): Promise<Workspace[
     const res = await fetchWithTimeout(`${API_BASE_URL}/workspaces`, { method: 'GET' }, 3500);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data: Workspace[] = await res.json();
-    localFallbackWorkspaces = data;
-    return data;
+    localFallbackWorkspaces = [...data];
+    return [...data];
   } catch {
     const toastFn = onToast || notifyFallback;
     toastFn('Chế độ ngoại tuyến: Nạp danh sách doanh nghiệp cục bộ.', 'info');
-    return localFallbackWorkspaces;
+    return [...localFallbackWorkspaces];
   }
 }
 
@@ -34,6 +34,10 @@ export async function createWorkspace(
   onToast?: ToastNotifier
 ): Promise<Workspace> {
   const toastFn = onToast || notifyFallback;
+  const cleanSlug = (payload.slug || '').trim().toLowerCase();
+  const cleanName = (payload.name || '').trim();
+  const cleanPayload = { ...payload, slug: cleanSlug, name: cleanName };
+
   try {
     const headers = getAuthHeaders({ 'Content-Type': 'application/json' });
     const res = await fetchWithTimeout(
@@ -41,7 +45,7 @@ export async function createWorkspace(
       {
         method: 'POST',
         headers,
-        body: JSON.stringify(payload),
+        body: JSON.stringify(cleanPayload),
       },
       4000
     );
@@ -50,25 +54,38 @@ export async function createWorkspace(
       throw new ApiError(res.status, err.detail || `Lỗi tạo workspace: HTTP ${res.status}`);
     }
     const data: Workspace = await res.json();
-    localFallbackWorkspaces.push(data);
+    localFallbackWorkspaces = [
+      ...localFallbackWorkspaces.filter((w) => w.id !== data.id && w.slug !== data.slug),
+      data,
+    ];
     return data;
   } catch (error: any) {
     if (error instanceof ApiError) {
       toastFn(error.detail || `Lỗi tạo doanh nghiệp: HTTP ${error.statusCode}`, 'warning');
       throw error;
     }
+    if (!cleanSlug || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(cleanSlug)) {
+      const msg = 'Mã slug không hợp lệ. Chỉ dùng chữ thường, số và dấu gạch ngang.';
+      toastFn(msg, 'warning');
+      throw new ApiError(400, msg);
+    }
+    if (localFallbackWorkspaces.some((w) => w.slug.toLowerCase() === cleanSlug)) {
+      const msg = `Slug '${cleanSlug}' đã tồn tại trong hệ thống.`;
+      toastFn(msg, 'warning');
+      throw new ApiError(400, msg);
+    }
     toastFn(`Tạo doanh nghiệp cục bộ: ${error.message || ''}`, 'warning');
     const newWs: Workspace = {
       id: Date.now(),
-      slug: payload.slug || `ws-${Date.now()}`,
-      name: payload.name || 'Doanh Nghiệp Mới',
-      industry: payload.industry || 'Chung',
-      persona_name: payload.persona_name || 'AI Assistant',
-      tone_of_voice: payload.tone_of_voice || 'Chuyên nghiệp',
-      business_rules: payload.business_rules || '',
+      slug: cleanSlug,
+      name: cleanName || 'Doanh Nghiệp Mới',
+      industry: (payload.industry || 'Chung').trim() || 'Chung',
+      persona_name: (payload.persona_name || 'AI Assistant').trim() || 'AI Assistant',
+      tone_of_voice: (payload.tone_of_voice || 'Chuyên nghiệp').trim() || 'Chuyên nghiệp',
+      business_rules: (payload.business_rules || '').trim(),
       created_at: new Date().toISOString(),
     };
-    localFallbackWorkspaces.push(newWs);
+    localFallbackWorkspaces = [...localFallbackWorkspaces, newWs];
     return newWs;
   }
 }

@@ -109,6 +109,16 @@ export const TelemetryPanel: React.FC<TelemetryPanelProps> = ({ onToast }) => {
         </div>
       </div>
 
+      {/* 1.5 Offline / Sample Data Notice */}
+      {stats?.is_fallback && (
+        <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-2xl flex items-start gap-2.5 text-xs text-amber-900">
+          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <div>
+            <strong>Đang hiển thị dữ liệu mẫu / ngoại tuyến:</strong> Không thể kết nối API telemetry thực tế (hoặc phiên đăng nhập không có quyền quản trị). Các con số bên dưới không phản ánh các lượt hỏi đáp mới nhất.
+          </div>
+        </div>
+      )}
+
       {/* 2. Circuit Breaker Cooldown Alert Banner */}
       {stats?.cooldown_active ? (
         <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">

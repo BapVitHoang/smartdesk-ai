@@ -10,9 +10,9 @@ type Block =
   | { kind: 'ol'; items: { num: string; text: string }[] }
   | { kind: 'p'; text: string };
 
-// Matches "**bold**" or key values (numbers with units) to highlight.
+// Matches "**bold**", "`code`", or key values (numbers with units) to highlight.
 const INLINE_PATTERN =
-  /(\*\*[^*]+\*\*|\d[\d.,]*\s?(?:%|VNĐ|VND|tháng|ngày làm việc|ngày|giờ|phút|năm|tuần|lần))/g;
+  /(\*\*[^*]+\*\*|`[^`]+`|\d[\d.,]*\s?(?:%|VNĐ|VND|tháng|ngày làm việc|ngày|giờ|phút|năm|tuần|lần))/g;
 
 function parseBlocks(source: string): Block[] {
   // Promote inline "N. TITLE IN CAPS - content" sections to headings and split "... . - item" bullets.
@@ -52,11 +52,21 @@ function parseBlocks(source: string): Block[] {
 function renderInline(text: string): React.ReactNode[] {
   return text.split(INLINE_PATTERN).map((part, i) => {
     if (i % 2 === 0) return part;
-    if (part.startsWith('**')) {
+    if (part.startsWith('**') && part.endsWith('**')) {
       return (
         <strong key={i} className="font-semibold text-slate-900">
           {part.slice(2, -2)}
         </strong>
+      );
+    }
+    if (part.startsWith('`') && part.endsWith('`')) {
+      return (
+        <code
+          key={i}
+          className="rounded px-1 py-0.5 bg-slate-200/80 text-slate-800 font-mono text-[0.9em]"
+        >
+          {part.slice(1, -1)}
+        </code>
       );
     }
     return (

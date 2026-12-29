@@ -21,6 +21,7 @@ export interface ExtendedAIUsageStats extends AIUsageStats {
   success_count?: number;
   refused_count?: number;
   cooldown_active?: boolean;
+  is_fallback?: boolean;
   recent_logs?: TelemetryLogItem[];
 }
 
@@ -33,10 +34,12 @@ export async function getAiUsageSummary(limit = 20): Promise<ExtendedAIUsageStat
       4000
     );
     if (!res.ok) throw new ApiError(res.status, 'Không thể tải thống kê AI');
-    return await res.json();
+    const data = await res.json();
+    return { ...data, is_fallback: false };
   } catch {
     // Local fallback stats for offline/mock development
     return {
+      is_fallback: true,
       total_requests: 42,
       total_tokens: 15420,
       total_input_tokens: 11200,

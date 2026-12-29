@@ -38,6 +38,7 @@ import {
   getKnowledgeArticle, 
   getWorkspaces 
 } from '../services/api';
+import { ApiError } from '../services/api/client';
 
 interface ChatViewProps {
   chatMessages: ChatMessage[];
@@ -65,6 +66,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [isBotTyping, setIsBotTyping] = useState(false);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const lastQueryByWorkspaceRef = useRef<Record<number, string>>({});
 
   // Modal State for viewing full FAQ / Knowledge Article
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -158,7 +160,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
       const article = await getKnowledgeArticle(docId, onToast);
       setArticleData(article);
     } catch {
-      onToast('Không mở được tài liệu nguồn. Vui lòng thử lại sau ít phút.', 'warning');
+      if (citation.snippet || citation.title) {
+        setArticleData({
+          doc_id: citation.doc_id || citation.code,
+          title: citation.title || citation.code,
+          category: currentWorkspace?.name || 'Tài liệu Workspace',
+          content: citation.snippet || `Trích dẫn từ tài liệu "${citation.title || citation.code}". Hiện không tải được toàn văn từ máy chủ.`,
+          source_url: citation.source_url || citation.link || '#',
+        });
+      } else {
+        setArticleData(null);
+        onToast('Không mở được tài liệu nguồn. Vui lòng thử lại sau ít phút.', 'warning');
+      }
     } finally {
       setArticleLoading(false);
     }
@@ -170,12 +183,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
     setArticleData(null);
   };
 
-  // Helper for One-Click Escalation with context pre-filling
+  // Helper for One-Click Escalation with workspace-scoped context pre-filling
   const handleEscalateWithContext = (customPriority?: TicketPriority) => {
-    // 1. Extract the latest message from user
-    const userMsgs = chatMessages.filter((m) => m.sender === 'user');
-    const lastUserMsg = userMsgs.length > 0 ? userMsgs[userMsgs.length - 1] : null;
-    const userQuery = lastUserMsg ? lastUserMsg.text.trim() : '';
+    // 1. Only use the latest question asked inside the CURRENTLY selected workspace
+    const userQuery = (lastQueryByWorkspaceRef.current[currentWorkspaceId] || '').trim();
 
     // 2. Generate concise subject from query
     let subject = 'Yêu cầu hỗ trợ kỹ thuật từ phiên AI Chat';
@@ -274,6 +285,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     if (!chatInput.trim() || isBotTyping) return;
 
     const userText = chatInput.trim();
+    lastQueryByWorkspaceRef.current[currentWorkspaceId] = userText;
     const userMsg: ChatMessage = {
       id: `user-${Date.now()}`,
       sender: 'user',
@@ -326,8 +338,29 @@ export const ChatView: React.FC<ChatViewProps> = ({
             : m
         )
       );
-    } catch (err) {
-      const fallbackAns = getRagResponse(userText);
+    } catch (err: any) {
+      // Do NOT fallback to SmartDesk FAQ when guardrail / validation rejects the prompt (4xx)
+      if (err instanceof ApiError && err.statusCode >= 400 && err.statusCode < 500) {
+        setChatMessages((prev) =>
+          prev.map((m) =>
+            m.id === botMsgId
+              ? {
+                  ...m,
+                  text: `⚠️ Yêu cầu đã bị từ chối bởi bộ lọc an toàn: ${err.detail}`,
+                  bulletPoints: undefined,
+                  citations: [],
+                  time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                  feedbackGiven: null,
+                  is_fallback: false,
+                  escalation_recommended: false,
+                }
+              : m
+          )
+        );
+        return;
+      }
+
+      const fallbackAns = getRagResponse(userText, currentWorkspaceId);
       setChatMessages((prev) =>
         prev.map((m) =>
           m.id === botMsgId

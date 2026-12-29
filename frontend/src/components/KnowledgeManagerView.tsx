@@ -65,6 +65,7 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isUploading, setIsUploading] = useState<boolean>(false);
+  const [isDragging, setIsDragging] = useState<boolean>(false);
   const [isVerifyingId, setIsVerifyingId] = useState<number | null>(null);
 
   // Persona edit form state
@@ -120,6 +121,20 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
     loadDocs(selectedWorkspace.id);
   }, [selectedWorkspace?.id]);
 
+  // 3. Close modals with Escape key
+  useEffect(() => {
+    if (!newWorkspaceModalOpen && !chunkModalOpen && !verificationModalOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (newWorkspaceModalOpen) setNewWorkspaceModalOpen(false);
+        else if (chunkModalOpen) setChunkModalOpen(false);
+        else if (verificationModalOpen) setVerificationModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [newWorkspaceModalOpen, chunkModalOpen, verificationModalOpen]);
+
   async function loadDocs(wsId: number) {
     const docs = await getDocuments(wsId, onToast);
     setDocuments(docs);
@@ -159,9 +174,8 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
     }
   }
 
-  async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file || !selectedWorkspace) return;
+  async function processFileUpload(file: File) {
+    if (!selectedWorkspace) return;
 
     setIsUploading(true);
     onToast(`Đang tải lên và chia nhỏ tài liệu ${file.name}...`, 'info');
@@ -175,6 +189,41 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
       setIsUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
+  }
+
+  async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await processFileUpload(file);
+  }
+
+  function handleDragEnter(e: React.DragEvent<HTMLDivElement>) {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(true);
+  }
+
+  function handleDragOver(e: React.DragEvent<HTMLDivElement>) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isDragging) setIsDragging(true);
+  }
+
+  function handleDragLeave(e: React.DragEvent<HTMLDivElement>) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.currentTarget === e.target) {
+      setIsDragging(false);
+    }
+  }
+
+  async function handleDrop(e: React.DragEvent<HTMLDivElement>) {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    const file = e.dataTransfer?.files?.[0];
+    if (!file) return;
+    await processFileUpload(file);
   }
 
   async function handleDelete(docId: number) {
@@ -248,23 +297,35 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
 
   async function handleCreateWorkspaceSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!newWsName.trim() || !newWsSlug.trim()) {
+    const cleanName = newWsName.trim();
+    const cleanSlug = newWsSlug.trim().toLowerCase();
+    if (!cleanName || !cleanSlug) {
       onToast('Vui lòng nhập tên và mã slug doanh nghiệp.', 'warning');
+      return;
+    }
+    if (cleanSlug.length < 2 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(cleanSlug)) {
+      onToast('Mã slug không hợp lệ. Chỉ dùng chữ thường, số và dấu gạch ngang (ví dụ: benh-vien-mat).', 'warning');
+      return;
+    }
+    if (workspaces.some((w) => w.slug.toLowerCase() === cleanSlug)) {
+      onToast(`Slug '${cleanSlug}' đã tồn tại trong hệ thống. Vui lòng chọn slug khác.`, 'warning');
       return;
     }
     try {
       const created = await createWorkspace(
         {
-          name: newWsName,
-          slug: newWsSlug,
-          industry: newWsIndustry || 'Chung',
-          persona_name: newWsPersona || 'AI Support Assistant',
-          tone_of_voice: newWsTone || 'Chuyên nghiệp, thân thiện',
-          business_rules: newWsRules || '',
+          name: cleanName,
+          slug: cleanSlug,
+          industry: newWsIndustry.trim() || 'Chung',
+          persona_name: newWsPersona.trim() || 'AI Support Assistant',
+          tone_of_voice: newWsTone.trim() || 'Chuyên nghiệp, thân thiện',
+          business_rules: newWsRules.trim() || '',
         },
         onToast
       );
-      setWorkspaces((prev) => [...prev, created]);
+      setWorkspaces((prev) =>
+        prev.some((w) => w.id === created.id || w.slug === created.slug) ? prev : [...prev, created]
+      );
       setSelectedWorkspace(created);
       setCurrentWorkspaceId(created.id);
       setPersonaName(created.persona_name);
@@ -280,7 +341,7 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
       setNewWsTone('');
       setNewWsRules('');
     } catch (err: any) {
-      onToast(`Lỗi tạo doanh nghiệp: ${err.message}`, 'error');
+      onToast(`Lỗi tạo doanh nghiệp: ${err?.detail || err?.message || 'Không thể tạo doanh nghiệp'}`, 'error');
     }
   }
 
@@ -418,7 +479,15 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
 
           <div
             onClick={() => fileInputRef.current?.click()}
-            className="border-2 border-dashed border-indigo-400 hover:border-indigo-600 bg-indigo-100/70 hover:bg-indigo-100 rounded-2xl p-6 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-2"
+            onDragEnter={handleDragEnter}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+            className={`border-2 border-dashed rounded-2xl p-6 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-2 ${
+              isDragging
+                ? 'border-indigo-700 bg-indigo-200/80 scale-[1.01]'
+                : 'border-indigo-400 hover:border-indigo-600 bg-indigo-100/70 hover:bg-indigo-100'
+            }`}
           >
             <input
               type="file"
@@ -858,7 +927,15 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
                     type="text"
                     required
                     value={newWsSlug}
-                    onChange={(e) => setNewWsSlug(e.target.value.toLowerCase().replace(/\s+/g, '-'))}
+                    onChange={(e) =>
+                      setNewWsSlug(
+                        e.target.value
+                          .toLowerCase()
+                          .replace(/[^a-z0-9\s-]/g, '')
+                          .replace(/\s+/g, '-')
+                          .replace(/-+/g, '-')
+                      )
+                    }
                     placeholder="ví dụ: benh-vien-mat"
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                   />

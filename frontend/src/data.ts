@@ -159,13 +159,22 @@ export function getRagResponse(question: string, workspaceId: number = 1): {
       };
     }
 
-    if (q.includes("implant") || q.includes("trụ") || q.includes("răng") || q.includes("cạo vôi") || q.includes("trám")) {
+    if (
+      q.includes("implant") ||
+      q.includes("trụ") ||
+      q.includes("răng") ||
+      q.includes("cạo vôi") ||
+      q.includes("trám") ||
+      q.includes("tẩy trắng") ||
+      q.includes("whitening")
+    ) {
       return {
         text: `Trợ lý ảo SmileCare xin gửi thông tin chi phí các dịch vụ nha khoa tổng quát và cấy ghép Implant (giá tham khảo):`,
         bulletPoints: [
-          "Cạo vôi răng và đánh bóng siêu âm: 200.000đ / 2 hàm.",
-          "Trám răng thẩm mỹ bằng Composite hạt Nano: 350.000đ - 500.000đ / răng.",
-          "Cấy ghép Implant Dentium (Hàn Quốc): 14.500.000đ/răng (bảo hành 15 năm). Trụ Straumann (Thụy Sĩ): 28.000.000đ/răng (bảo hành trọn đời).",
+          "Cạo vôi răng và đánh bóng siêu âm: 200.000 VNĐ / 2 hàm.",
+          "Trám răng thẩm mỹ bằng Composite hạt Nano: 350.000 VNĐ - 500.000 VNĐ / răng.",
+          "Tẩy trắng răng tại phòng khám bằng công nghệ Laser Whitening: 1.800.000 VNĐ / liệu trình.",
+          "Cấy ghép Implant Dentium (Hàn Quốc): 14.500.000 VNĐ / răng (bảo hành 15 năm). Trụ Straumann (Thụy Sĩ): 28.000.000 VNĐ / răng (bảo hành trọn đời).",
           "Khám tư vấn và chụp phim X-quang Panorex miễn phí 100%."
         ],
         citations: [
@@ -240,6 +249,51 @@ export function getRagResponse(question: string, workspaceId: number = 1): {
   }
 
   // 3. Workspace 1 (Default): SmartDesk Cloud Support
+  const ticketMatch = question.match(/#?(TICK-\d{3,6})/i);
+  if (ticketMatch) {
+    const targetCode = ticketMatch[1].toUpperCase();
+    const found = INITIAL_TICKETS.find(
+      (t) => t.id.toUpperCase() === targetCode || t.ticket_code?.toUpperCase() === `#${targetCode}`
+    );
+    if (found) {
+      return {
+        text: `Kết quả tra cứu phiếu hỗ trợ #${found.id} từ dữ liệu dự phòng:`,
+        bulletPoints: [
+          `Tiêu đề: ${found.subject}`,
+          `Danh mục: ${found.category} | Ưu tiên: ${found.priority} | Trạng thái: ${found.status}`,
+          `Khách hàng: ${found.customer} (${found.email}) | Cam kết SLA: ${found.slaTime}`
+        ],
+        citations: []
+      };
+    }
+  }
+
+  if (
+    q.includes("2fa") ||
+    q.includes("mfa") ||
+    q.includes("authenticator") ||
+    q.includes("backup recovery") ||
+    (q.includes("khôi phục") && q.includes("tài khoản"))
+  ) {
+    return {
+      text: `Hướng dẫn khôi phục tài khoản khi mất thiết bị xác thực hai yếu tố (2FA / Google Authenticator):`,
+      bulletPoints: [
+        "Sử dụng 1 trong 10 mã khôi phục khẩn cấp dùng một lần (Backup Recovery Codes) được cấp khi bật 2FA.",
+        "Nếu đã dùng hết mã khôi phục, quản trị viên không gian làm việc (Workspace Admin) cần đặt lại MFA thủ công trong Enterprise Console.",
+        "Bạn có thể cấu hình lại Google Authenticator, Authy hoặc khóa bảo mật FIDO2/WebAuthn tại Settings > Security > Two-Factor Authentication."
+      ],
+      citations: [
+        {
+          code: "faq-02: Two-Factor Authentication (2FA) Setup and Recovery",
+          link: "/faq/auth/2fa-recovery",
+          doc_id: "faq-02",
+          title: "Two-Factor Authentication (2FA) Setup and Recovery",
+          source_url: "/faq/auth/2fa-recovery"
+        }
+      ]
+    };
+  }
+
   if (q.includes("hoàn tiền") || q.includes("thanh toán") || q.includes("billing") || q.includes("tiền")) {
     return {
       text: `Dưới đây là thông tin tra cứu tự động về quy định hoàn tiền và xử lý lỗi thanh toán giao dịch:`,
