@@ -65,6 +65,7 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isUploading, setIsUploading] = useState<boolean>(false);
+  const [isDragging, setIsDragging] = useState<boolean>(false);
   const [isVerifyingId, setIsVerifyingId] = useState<number | null>(null);
 
   // Persona edit form state
@@ -92,6 +93,7 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
   const [newWsPersona, setNewWsPersona] = useState('');
   const [newWsTone, setNewWsTone] = useState('');
   const [newWsRules, setNewWsRules] = useState('');
+  const [newWsError, setNewWsError] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -153,28 +155,34 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
       setWorkspaces((prev) => prev.map((w) => (w.id === updated.id ? updated : w)));
       onToast('Đã lưu cấu hình Persona và Quy tắc nghiệp vụ thành công!', 'success');
     } catch (e: any) {
-      onToast(`Lỗi khi lưu cấu hình: ${e.message}`, 'error');
+      onToast(`Lỗi khi lưu cấu hình: ${e?.detail || e?.message}`, 'error');
     } finally {
       setIsSavingPersona(false);
     }
   }
 
-  async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file || !selectedWorkspace) return;
+  async function processFileUpload(file: File) {
+    if (!selectedWorkspace) return;
 
     setIsUploading(true);
     onToast(`Đang tải lên và chia nhỏ tài liệu ${file.name}...`, 'info');
     try {
       const newDoc = await uploadDocument(selectedWorkspace.id, file, onToast);
-      setDocuments((prev) => [newDoc, ...prev]);
+      setDocuments((prev) => [newDoc, ...prev.filter((d) => d.id !== newDoc.id)]);
       onToast(`Tải lên thành công! Đã tạo ${newDoc.chunk_count} đoạn kiến thức.`, 'success');
     } catch (err: any) {
-      onToast(`Lỗi tải lên: ${err.message}`, 'error');
+      const errMsg = err?.detail || err?.message || 'Không thể tải lên tệp.';
+      onToast(`Lỗi tải lên: ${errMsg}`, 'error');
     } finally {
       setIsUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
+  }
+
+  async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await processFileUpload(file);
   }
 
   async function handleDelete(docId: number) {
@@ -184,7 +192,7 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
       setDocuments((prev) => prev.filter((d) => d.id !== docId));
       onToast('Đã xóa tài liệu an toàn.', 'success');
     } catch (err: any) {
-      onToast(`Lỗi xóa tài liệu: ${err.message}`, 'error');
+      onToast(`Lỗi xóa tài liệu: ${err?.detail || err?.message}`, 'error');
     }
   }
 
@@ -197,12 +205,15 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
     try {
       const report = await verifyDocument(doc.id, onToast);
       setActiveReport(report);
-      setActiveDoc(doc);
+      setActiveDoc({
+        ...doc,
+        status: report.status === 'failed' ? 'failed' : 'verified',
+      });
       setVerificationModalOpen(true);
       // Reload documents to update status
       if (selectedWorkspace) loadDocs(selectedWorkspace.id);
     } catch (err: any) {
-      onToast(`Lỗi trong quá trình sát hạch: ${err.message}`, 'error');
+      onToast(`Lỗi trong quá trình sát hạch: ${err?.detail || err?.message}`, 'error');
     } finally {
       setIsVerifyingId(null);
     }
@@ -214,7 +225,7 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
       setActiveReport(report);
       setActiveDoc(doc);
       setVerificationModalOpen(true);
-    } catch (err: any) {
+    } catch {
       onToast(`Chưa có báo cáo sát hạch cho tài liệu này. Vui lòng bấm 'Sát hạch AI' trước.`, 'warning');
     }
   }
@@ -229,7 +240,7 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
       if (selectedWorkspace) loadDocs(selectedWorkspace.id);
       setVerificationModalOpen(false);
     } catch (err: any) {
-      onToast(`Lỗi khi xuất bản: ${err.message}`, 'error');
+      onToast(`Lỗi khi xuất bản: ${err?.detail || err?.message}`, 'error');
     } finally {
       setIsPublishing(false);
     }
@@ -242,14 +253,17 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
       setActiveChunks(chunks);
       setChunkModalOpen(true);
     } catch (err: any) {
-      onToast(`Không thể tải các đoạn trích: ${err.message}`, 'error');
+      onToast(`Không thể tải các đoạn trích: ${err?.detail || err?.message}`, 'error');
     }
   }
 
   async function handleCreateWorkspaceSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setNewWsError('');
     if (!newWsName.trim() || !newWsSlug.trim()) {
-      onToast('Vui lòng nhập tên và mã slug doanh nghiệp.', 'warning');
+      const msg = 'Vui lòng nhập tên và mã slug doanh nghiệp.';
+      setNewWsError(msg);
+      onToast(msg, 'warning');
       return;
     }
     try {
@@ -279,8 +293,11 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
       setNewWsPersona('');
       setNewWsTone('');
       setNewWsRules('');
+      setNewWsError('');
     } catch (err: any) {
-      onToast(`Lỗi tạo doanh nghiệp: ${err.message}`, 'error');
+      const errMsg = err?.detail || err?.message || 'Không thể tạo doanh nghiệp.';
+      setNewWsError(errMsg);
+      onToast(`Lỗi tạo doanh nghiệp: ${errMsg}`, 'error');
     }
   }
 
@@ -325,7 +342,10 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
               </div>
 
               <button
-                onClick={() => setNewWorkspaceModalOpen(true)}
+                onClick={() => {
+                  setNewWsError('');
+                  setNewWorkspaceModalOpen(true);
+                }}
                 className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -418,7 +438,28 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
 
           <div
             onClick={() => fileInputRef.current?.click()}
-            className="border-2 border-dashed border-indigo-200 hover:border-indigo-400 bg-indigo-50/40 hover:bg-indigo-50/70 rounded-2xl p-6 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-2"
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setIsDragging(true);
+            }}
+            onDragLeave={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setIsDragging(false);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setIsDragging(false);
+              const file = e.dataTransfer.files?.[0];
+              if (file) void processFileUpload(file);
+            }}
+            className={`border-2 border-dashed rounded-2xl p-6 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-2 ${
+              isDragging
+                ? 'border-indigo-500 bg-indigo-100/70 ring-2 ring-indigo-500/20'
+                : 'border-indigo-200 hover:border-indigo-400 bg-indigo-50/40 hover:bg-indigo-50/70'
+            }`}
           >
             <input
               type="file"
@@ -831,7 +872,10 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setNewWorkspaceModalOpen(false)}
+                onClick={() => {
+                  setNewWsError('');
+                  setNewWorkspaceModalOpen(false);
+                }}
                 className="text-indigo-200 hover:text-white"
               >
                 ✕
@@ -839,13 +883,22 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
             </div>
 
             <div className="p-6 space-y-3.5 text-xs">
+              {newWsError && (
+                <div className="flex items-start gap-2 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" />
+                  <span>{newWsError}</span>
+                </div>
+              )}
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Tên Doanh Nghiệp *</label>
                 <input
                   type="text"
                   required
                   value={newWsName}
-                  onChange={(e) => setNewWsName(e.target.value)}
+                  onChange={(e) => {
+                    setNewWsName(e.target.value);
+                    if (newWsError) setNewWsError('');
+                  }}
                   placeholder="Ví dụ: Bệnh Viện Mắt Ánh Sáng"
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                 />
@@ -858,7 +911,10 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
                     type="text"
                     required
                     value={newWsSlug}
-                    onChange={(e) => setNewWsSlug(e.target.value.toLowerCase().replace(/\s+/g, '-'))}
+                    onChange={(e) => {
+                      setNewWsSlug(e.target.value.toLowerCase().replace(/\s+/g, '-'));
+                      if (newWsError) setNewWsError('');
+                    }}
                     placeholder="ví dụ: benh-vien-mat"
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                   />
@@ -912,7 +968,10 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
             <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setNewWorkspaceModalOpen(false)}
+                onClick={() => {
+                  setNewWsError('');
+                  setNewWorkspaceModalOpen(false);
+                }}
                 className="px-4 py-1.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-200 transition-colors"
               >
                 Hủy

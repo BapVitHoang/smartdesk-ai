@@ -21,6 +21,7 @@ import {
   getAuthHeaders,
   getAuthToken,
   isMockEnabled,
+  isNetworkError,
 } from './client';
 
 // Status Mapping Helpers
@@ -71,6 +72,7 @@ export function mapBackendTicketToFrontend(item: BackendTicketResponse): Ticket 
   return {
     id: cleanId,
     ticket_code: item.ticket_code || `#${cleanId}`,
+    workspace_id: item.workspace_id,
     raw_id: item.id,
     customer: item.customer_name,
     email: item.customer_email,
@@ -94,8 +96,92 @@ export function mapBackendTicketToFrontend(item: BackendTicketResponse): Ticket 
   };
 }
 
-// In-memory fallback ticket store to preserve offline created/updated tickets
-let localFallbackTickets: Ticket[] = [...INITIAL_TICKETS];
+// Persistent fallback ticket store (localStorage-backed) to preserve offline created/updated tickets
+const FALLBACK_TICKETS_STORAGE_KEY = 'smartdesk_fallback_tickets_v1';
+
+interface TicketFilters {
+  workspace_id?: number;
+  status?: string;
+  category?: string;
+  priority?: string;
+  search?: string;
+  skip?: number;
+  limit?: number;
+  sort_by?: string;
+  sort_order?: string;
+}
+
+function loadFallbackTickets(): Ticket[] {
+  try {
+    const raw = localStorage.getItem(FALLBACK_TICKETS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed as Ticket[];
+      }
+    }
+  } catch {
+    // Ignore localStorage read/parse errors
+  }
+  return [...INITIAL_TICKETS];
+}
+
+function saveFallbackTickets(tickets: Ticket[]): void {
+  try {
+    localStorage.setItem(FALLBACK_TICKETS_STORAGE_KEY, JSON.stringify(tickets));
+  } catch {
+    // Ignore localStorage quota/privacy errors
+  }
+}
+
+let localFallbackTickets: Ticket[] = loadFallbackTickets();
+
+function setFallbackTickets(tickets: Ticket[]): void {
+  localFallbackTickets = tickets;
+  saveFallbackTickets(tickets);
+}
+
+function matchesTicketId(ticket: Ticket, cleanId: string): boolean {
+  return ticket.id === cleanId || ticket.ticket_code === `#${cleanId}`;
+}
+
+function applyTicketFilters(list: Ticket[], filters?: TicketFilters): Ticket[] {
+  let filtered = [...list];
+  if (filters?.workspace_id !== undefined) {
+    filtered = filtered.filter(
+      (t) => t.workspace_id === undefined || t.workspace_id === filters.workspace_id
+    );
+  }
+  if (filters?.status) {
+    const targetStatus = mapBackendStatusToFrontend(filters.status).toLowerCase();
+    const rawStatus = filters.status.toLowerCase();
+    filtered = filtered.filter(
+      (t) => t.status.toLowerCase() === targetStatus || t.status.toLowerCase() === rawStatus
+    );
+  }
+  if (filters?.category) {
+    const targetCategory = filters.category.toLowerCase();
+    filtered = filtered.filter((t) => t.category.toLowerCase() === targetCategory);
+  }
+  if (filters?.priority) {
+    const targetPriority = filters.priority.toLowerCase();
+    filtered = filtered.filter((t) => t.priority.toLowerCase() === targetPriority);
+  }
+  if (filters?.search) {
+    const q = filters.search.trim().toLowerCase();
+    if (q) {
+      filtered = filtered.filter(
+        (t) =>
+          t.subject.toLowerCase().includes(q) ||
+          t.customer.toLowerCase().includes(q) ||
+          t.id.toLowerCase().includes(q) ||
+          (t.ticket_code ? t.ticket_code.toLowerCase().includes(q) : false) ||
+          t.message.toLowerCase().includes(q)
+      );
+    }
+  }
+  return filtered;
+}
 
 /**
  * Create Support Ticket
@@ -121,6 +207,7 @@ export async function createTicket(
     const localTicket: Ticket = {
       id: randomCode,
       ticket_code: `#${randomCode}`,
+      workspace_id: formData.workspace_id || 1,
       customer: formData.fullName,
       email: formData.email,
       subject: formData.subject,
@@ -136,7 +223,7 @@ export async function createTicket(
       message: formData.message,
     };
 
-    localFallbackTickets = [localTicket, ...localFallbackTickets];
+    setFallbackTickets([localTicket, ...localFallbackTickets]);
     return localTicket;
   }
 
@@ -163,7 +250,7 @@ export async function createTicket(
           description: formData.message,
         }),
       },
-      10000
+      15000
     );
 
     if (!res.ok) {
@@ -174,7 +261,7 @@ export async function createTicket(
     const data: BackendTicketResponse = await res.json();
     const mappedTicket = mapBackendTicketToFrontend(data);
 
-    localFallbackTickets = [mappedTicket, ...localFallbackTickets];
+    setFallbackTickets([mappedTicket, ...localFallbackTickets]);
     return mappedTicket;
   } catch (error: any) {
     if (error instanceof ApiError) {
@@ -200,6 +287,7 @@ export async function createTicket(
     const localTicket: Ticket = {
       id: randomCode,
       ticket_code: `#${randomCode}`,
+      workspace_id: formData.workspace_id || 1,
       customer: formData.fullName,
       email: formData.email,
       subject: formData.subject,
@@ -215,7 +303,7 @@ export async function createTicket(
       message: formData.message,
     };
 
-    localFallbackTickets = [localTicket, ...localFallbackTickets];
+    setFallbackTickets([localTicket, ...localFallbackTickets]);
     return localTicket;
   }
 }
@@ -225,48 +313,13 @@ export async function createTicket(
  * Endpoint: GET /api/v1/tickets
  */
 export async function getTickets(
-  filters?: {
-    workspace_id?: number;
-    status?: string;
-    category?: string;
-    priority?: string;
-    search?: string;
-    skip?: number;
-    limit?: number;
-    sort_by?: string;
-    sort_order?: string;
-  },
+  filters?: TicketFilters,
   onToast?: ToastNotifier
 ): Promise<Ticket[]> {
   const toastFn = onToast || notifyFallback;
 
   if (isMockEnabled()) {
-    let filtered = [...localFallbackTickets];
-    if (filters?.status) {
-      const targetStatus = mapBackendStatusToFrontend(filters.status).toLowerCase();
-      filtered = filtered.filter((t) => t.status.toLowerCase() === targetStatus || t.status.toLowerCase() === filters.status!.toLowerCase());
-    }
-    if (filters?.category) {
-      filtered = filtered.filter((t) => t.category.toLowerCase() === filters.category!.toLowerCase());
-    }
-    if (filters?.priority) {
-      filtered = filtered.filter((t) => t.priority.toLowerCase() === filters.priority!.toLowerCase());
-    }
-    if (filters?.search) {
-      const q = filters.search.toLowerCase();
-      filtered = filtered.filter(
-        (t) =>
-          t.subject.toLowerCase().includes(q) ||
-          t.customer.toLowerCase().includes(q) ||
-          t.id.toLowerCase().includes(q) ||
-          t.message.toLowerCase().includes(q)
-      );
-    }
-    lastTotalTicketCount = filtered.length;
-    return {
-      tickets: filtered,
-      totalCount: filtered.length,
-    };
+    return applyTicketFilters(localFallbackTickets, filters);
   }
 
   try {
@@ -283,7 +336,7 @@ export async function getTickets(
 
     const url = `${API_BASE_URL}/tickets${params.toString() ? `?${params.toString()}` : ''}`;
     const headers = getAuthHeaders();
-    const res = await fetchWithTimeout(url, { method: 'GET', headers }, 4000);
+    const res = await fetchWithTimeout(url, { method: 'GET', headers }, 12000);
 
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
@@ -292,8 +345,18 @@ export async function getTickets(
 
     const data: BackendTicketResponse[] = await res.json();
     const mapped = data.map(mapBackendTicketToFrontend);
-    
-    localFallbackTickets = mapped;
+
+    const hasNarrowingFilters = Boolean(
+      filters?.status ||
+        filters?.category ||
+        filters?.priority ||
+        filters?.search ||
+        filters?.skip !== undefined ||
+        filters?.limit !== undefined
+    );
+    if (!hasNarrowingFilters) {
+      setFallbackTickets(mapped);
+    }
     return mapped;
   } catch (error: any) {
     if (error instanceof ApiError) {
@@ -301,11 +364,19 @@ export async function getTickets(
       throw error;
     }
 
+    if (isNetworkError(error)) {
+      toastFn(
+        'Không thể kết nối Backend để tải danh sách ticket. Đang sử dụng dữ liệu dự phòng.',
+        'warning'
+      );
+      return applyTicketFilters(localFallbackTickets, filters);
+    }
+
     toastFn(
-      'Không thể kết nối Backend để tải danh sách ticket. Đang sử dụng dữ liệu dự phòng.',
+      error?.message || 'Đã xảy ra lỗi không xác định khi tải danh sách ticket.',
       'warning'
     );
-    return localFallbackTickets;
+    throw error;
   }
 }
 
@@ -321,9 +392,7 @@ export async function deleteTicket(
   const cleanId = String(ticketId).replace(/^#/, '');
 
   if (isMockEnabled()) {
-    localFallbackTickets = localFallbackTickets.filter(
-      (t) => t.id !== cleanId && t.ticket_code !== `#${cleanId}`
-    );
+    setFallbackTickets(localFallbackTickets.filter((t) => !matchesTicketId(t, cleanId)));
     return true;
   }
 
@@ -335,7 +404,7 @@ export async function deleteTicket(
         method: 'DELETE',
         headers,
       },
-      5000
+      10000
     );
 
     if (!res.ok) {
@@ -345,17 +414,13 @@ export async function deleteTicket(
       throw new ApiError(res.status, `Lỗi khi xóa ticket: HTTP ${res.status}`);
     }
 
-    localFallbackTickets = localFallbackTickets.filter(
-      (t) => t.id !== cleanId && t.ticket_code !== `#${cleanId}`
-    );
+    setFallbackTickets(localFallbackTickets.filter((t) => !matchesTicketId(t, cleanId)));
     return true;
   } catch (err: any) {
     if (err instanceof ApiError && (err.statusCode === 401 || err.statusCode === 403)) {
       throw err;
     }
-    localFallbackTickets = localFallbackTickets.filter(
-      (t) => t.id !== cleanId && t.ticket_code !== `#${cleanId}`
-    );
+    setFallbackTickets(localFallbackTickets.filter((t) => !matchesTicketId(t, cleanId)));
     toastFn('Máy chủ ngoại tuyến, đã xóa ticket khỏi danh sách tạm thời.', 'info');
     return true;
   }
@@ -375,17 +440,15 @@ export async function updateTicketStatus(
   const cleanId = String(ticketId).replace(/^#/, '');
 
   if (isMockEnabled()) {
-    let matchedTicket = localFallbackTickets.find(
-      (t) => t.id === cleanId || t.ticket_code === `#${cleanId}`
-    );
+    let matchedTicket = localFallbackTickets.find((t) => matchesTicketId(t, cleanId));
     if (matchedTicket) {
       matchedTicket = {
         ...matchedTicket,
         status,
         draftReply: aiDraftReply !== undefined ? aiDraftReply : matchedTicket.draftReply,
       };
-      localFallbackTickets = localFallbackTickets.map((t) =>
-        t.id === cleanId || t.ticket_code === `#${cleanId}` ? matchedTicket! : t
+      setFallbackTickets(
+        localFallbackTickets.map((t) => (matchesTicketId(t, cleanId) ? matchedTicket! : t))
       );
       return matchedTicket;
     }
@@ -403,7 +466,7 @@ export async function updateTicketStatus(
           ai_draft_reply: aiDraftReply,
         }),
       },
-      4500
+      12000
     );
 
     if (!res.ok) {
@@ -414,8 +477,8 @@ export async function updateTicketStatus(
     const data: BackendTicketResponse = await res.json();
     const updated = mapBackendTicketToFrontend(data);
 
-    localFallbackTickets = localFallbackTickets.map((t) =>
-      t.id === cleanId || t.ticket_code === `#${cleanId}` ? updated : t
+    setFallbackTickets(
+      localFallbackTickets.map((t) => (matchesTicketId(t, cleanId) ? updated : t))
     );
 
     return updated;
@@ -430,8 +493,8 @@ export async function updateTicketStatus(
       'warning'
     );
 
-    let matchedTicket: Ticket | undefined = localFallbackTickets.find(
-      (t) => t.id === cleanId || t.ticket_code === `#${cleanId}`
+    let matchedTicket: Ticket | undefined = localFallbackTickets.find((t) =>
+      matchesTicketId(t, cleanId)
     );
 
     if (matchedTicket) {
@@ -440,8 +503,8 @@ export async function updateTicketStatus(
         status,
         draftReply: aiDraftReply !== undefined ? aiDraftReply : matchedTicket.draftReply,
       };
-      localFallbackTickets = localFallbackTickets.map((t) =>
-        t.id === cleanId ? matchedTicket! : t
+      setFallbackTickets(
+        localFallbackTickets.map((t) => (matchesTicketId(t, cleanId) ? matchedTicket! : t))
       );
       return matchedTicket;
     }
@@ -477,16 +540,14 @@ export async function regenerateAiDraft(
   const cleanId = String(ticketId).replace(/^#/, '');
 
   if (isMockEnabled()) {
-    let matched = localFallbackTickets.find(
-      (t) => t.id === cleanId || t.ticket_code === `#${cleanId}`
-    );
+    let matched = localFallbackTickets.find((t) => matchesTicketId(t, cleanId));
     const generatedDraft = matched
       ? `Xin chào ${matched.customer},\n\nSmartDesk AI Copilot đã xem xét lại yêu cầu hỗ trợ #${matched.id} của bạn về "${matched.subject}".\n\n1. Đội ngũ chuyên trách đã kích hoạt kiểm tra nhật ký bảo mật và quy trình đối soát.\n2. Vui lòng cung cấp thêm ảnh chụp màn hình hoặc mã lỗi cụ thể nếu có để chúng tôi xử lý nhanh nhất.\n\nTrân trọng,\nĐội ngũ Kỹ thuật SmartDesk AI`
       : 'Xin chào, SmartDesk AI Copilot đã cập nhật câu trả lời đề xuất.';
     if (matched) {
       matched = { ...matched, draftReply: generatedDraft };
-      localFallbackTickets = localFallbackTickets.map((t) =>
-        t.id === cleanId || t.ticket_code === `#${cleanId}` ? matched! : t
+      setFallbackTickets(
+        localFallbackTickets.map((t) => (matchesTicketId(t, cleanId) ? matched! : t))
       );
       return matched;
     }
@@ -498,7 +559,7 @@ export async function regenerateAiDraft(
       {
         method: 'POST',
       },
-      8000
+      15000
     );
 
     if (!res.ok) {
@@ -508,8 +569,8 @@ export async function regenerateAiDraft(
     const data: BackendTicketResponse = await res.json();
     const updated = mapBackendTicketToFrontend(data);
 
-    localFallbackTickets = localFallbackTickets.map((t) =>
-      t.id === cleanId || t.ticket_code === `#${cleanId}` ? updated : t
+    setFallbackTickets(
+      localFallbackTickets.map((t) => (matchesTicketId(t, cleanId) ? updated : t))
     );
 
     return updated;
@@ -519,9 +580,7 @@ export async function regenerateAiDraft(
       'warning'
     );
 
-    let matched = localFallbackTickets.find(
-      (t) => t.id === cleanId || t.ticket_code === `#${cleanId}`
-    );
+    let matched = localFallbackTickets.find((t) => matchesTicketId(t, cleanId));
 
     const generatedDraft = matched
       ? `Xin chào ${matched.customer},\n\nSmartDesk AI Copilot đã xem xét lại yêu cầu hỗ trợ #${matched.id} của bạn về "${matched.subject}".\n\n1. Đội ngũ chuyên trách đã kích hoạt kiểm tra nhật ký bảo mật và quy trình đối soát.\n2. Vui lòng cung cấp thêm ảnh chụp màn hình hoặc mã lỗi cụ thể nếu có để chúng tôi xử lý nhanh nhất.\n\nTrân trọng,\nĐội ngũ Kỹ thuật SmartDesk AI`
@@ -529,8 +588,8 @@ export async function regenerateAiDraft(
 
     if (matched) {
       matched = { ...matched, draftReply: generatedDraft };
-      localFallbackTickets = localFallbackTickets.map((t) =>
-        t.id === cleanId ? matched! : t
+      setFallbackTickets(
+        localFallbackTickets.map((t) => (matchesTicketId(t, cleanId) ? matched! : t))
       );
       return matched;
     }

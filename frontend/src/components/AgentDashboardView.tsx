@@ -117,10 +117,13 @@ export const AgentDashboardView: React.FC<AgentDashboardViewProps> = ({
       if (currentWorkspaceId) filters.workspace_id = currentWorkspaceId;
 
       const fresh = await getTickets(Object.keys(filters).length > 0 ? filters : undefined, onToast);
-      if (setTickets && fresh && fresh.length > 0) {
+      if (setTickets && Array.isArray(fresh)) {
         setTickets(fresh);
-        if (!selectedTicket || !fresh.some((t) => t.id === selectedTicket.id)) {
-          setSelectedTicket(fresh[0]);
+        if (selectedTicket) {
+          const matched = fresh.find((t) => t.id === selectedTicket.id);
+          setSelectedTicket(matched ?? (fresh[0] || null));
+        } else {
+          setSelectedTicket(fresh[0] || null);
         }
       }
       onToast('Đã cập nhật danh sách ticket từ máy chủ!', 'success');
@@ -154,8 +157,11 @@ export const AgentDashboardView: React.FC<AgentDashboardViewProps> = ({
       onUpdateTicketStatus(selectedTicket.id, newStatus, agentReplyText);
       setSelectedTicket(updated);
       onToast(`Đã cập nhật trạng thái #${selectedTicket.id} sang ${newStatus}!`, 'info');
-    } catch {
-      onUpdateTicketStatus(selectedTicket.id, newStatus, agentReplyText);
+    } catch (err: any) {
+      onToast(
+        err?.detail || err?.message || `Không thể cập nhật trạng thái #${selectedTicket.id}.`,
+        'error'
+      );
     }
   };
 

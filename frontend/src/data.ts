@@ -453,6 +453,123 @@ export const INITIAL_DOCUMENTS: DocumentItem[] = [
   }
 ];
 
+export const INITIAL_DOCUMENT_CHUNKS: Record<number, DocumentChunk[]> = {
+  1: [
+    {
+      id: 1,
+      chunk_id: "doc-1-chk-1",
+      chunk_index: 0,
+      page_number: 1,
+      title: "nha_khoa_smilecare_bang_gia_dich_vu.txt - Trang 1 (Mục 1)",
+      content:
+        "BẢNG GIÁ DỊCH VỤ VÀ CHÍNH SÁCH BẢO HÀNH - NHA KHOA SMILECARE\n\n" +
+        "1. GIỚI THIỆU CHUNG\n" +
+        "Nha Khoa SmileCare tự hào là hệ thống nha khoa tiêu chuẩn quốc tế, tận tâm vì nụ cười rạng rỡ của khách hàng.\n" +
+        "Địa chỉ phòng khám: 123 Nguyễn Thị Minh Khai, Phường 6, Quận 3, TP. Hồ Chí Minh.\n" +
+        "Hotline đặt lịch và hỗ trợ khẩn cấp 24/7: 1900 6868 - (028) 3822 9999.\n" +
+        "Thời gian làm việc: Thứ Hai - Thứ Bảy: 08:00 - 20:00 | Chủ Nhật: 08:00 - 17:00.\n\n" +
+        "2. BẢNG GIÁ DỊCH VỤ NHA KHOA TỔNG QUÁT\n" +
+        "- Khám tư vấn và chụp phim X-quang toàn cảnh (Panorex): Miễn phí 100%.\n" +
+        "- Cạo vôi răng và đánh bóng siêu âm mức độ nhẹ: 200.000 VNĐ / 2 hàm.\n" +
+        "- Cạo vôi răng kèm điều trị viêm nướu chuyên sâu: 400.000 VNĐ / 2 hàm.\n" +
+        "- Trám răng thẩm mỹ bằng Composite hạt Nano: 350.000 VNĐ - 500.000 VNĐ / răng.\n" +
+        "- Nhổ răng số 8 (răng khôn) mọc thẳng: 800.000 VNĐ / răng.\n" +
+        "- Nhổ răng khôn mọc lệch, mọc ngầm bằng công nghệ siêu âm Piezotome: 1.500.000 VNĐ - 2.500.000 VNĐ / răng.\n" +
+        "- Tẩy trắng răng tại phòng khám bằng công nghệ Laser Whitening: 1.800.000 VNĐ / liệu trình."
+    },
+    {
+      id: 2,
+      chunk_id: "doc-1-chk-2",
+      chunk_index: 1,
+      page_number: 1,
+      title: "nha_khoa_smilecare_bang_gia_dich_vu.txt - Trang 1 (Mục 2)",
+      content:
+        "3. DỊCH VỤ CHỈNH NHA (NIỀNG RĂNG)\n" +
+        "- Niềng răng mắc cài kim loại tiêu chuẩn: 25.000.000 VNĐ - 35.000.000 VNĐ (trả góp 0% lãi suất).\n" +
+        "- Niềng răng mắc cài sứ tự buộc cao cấp: 40.000.000 VNĐ - 50.000.000 VNĐ.\n" +
+        "- Niềng răng trong suốt Invisalign (Mỹ): 60.000.000 VNĐ - 95.000.000 VNĐ tùy mức độ xô lệch.\n" +
+        "- Chính sách trả góp: Khách hàng chỉ cần thanh toán trước 30%, phần còn lại chia đều trong 12 - 18 tháng không phát sinh phí phụ.\n\n" +
+        "4. CẤY GHÉP IMPLANT NHA KHOA\n" +
+        "- Trụ Implant Dentium (Hàn Quốc) + Abutment + Mão sứ: 14.500.000 VNĐ / răng.\n" +
+        "- Trụ Implant Straumann (Thụy Sĩ) cao cấp: 28.000.000 VNĐ / răng.\n" +
+        "- Thời gian tích hợp xương trung bình: 6 - 12 tuần trước khi gắn mão sứ cố định.\n" +
+        "- Bảo hành trọn đời đối với trụ Implant Straumann và 15 năm đối với trụ Dentium chính hãng."
+    },
+    {
+      id: 3,
+      chunk_id: "doc-1-chk-3",
+      chunk_index: 2,
+      page_number: 1,
+      title: "nha_khoa_smilecare_bang_gia_dich_vu.txt - Trang 1 (Mục 3)",
+      content:
+        "5. HƯỚNG DẪN CHĂM SÓC SAU ĐIỀU TRỊ\n" +
+        "- Sau khi nhổ răng hoặc cấy implant: Cắn chặt gạc cầm máu trong 45 - 60 phút; chườm lạnh ngoài má trong 24 giờ đầu; không súc miệng bằng nước muối hoặc khạc nhổ mạnh trong 24 giờ đầu.\n" +
+        "- Uống thuốc đầy đủ theo đơn của bác sĩ, kiêng đồ ăn quá cay nóng, thức uống có cồn và thuốc lá trong ít nhất 7 ngày.\n" +
+        "- Tái khám đúng lịch hẹn sau 7 - 10 ngày để cắt chỉ và kiểm tra mức độ lành thương."
+    }
+  ],
+  2: [
+    {
+      id: 4,
+      chunk_id: "doc-2-chk-1",
+      chunk_index: 0,
+      page_number: 1,
+      title: "dien_may_techstore_chinh_sach_doi_tra.txt - Trang 1 (Mục 1)",
+      content:
+        "CHÍNH SÁCH ĐỔI TRẢ VÀ BẢO HÀNH CHÍNH HÃNG - ĐIỆN MÁY TECHSTORE\n\n" +
+        "1. TỔNG QUAN HỆ THỐNG TECHSTORE\n" +
+        "Hệ thống Siêu thị Điện máy TechStore chuyên cung cấp thiết bị số, điện thoại, máy tính bảng, laptop và gia dụng thông minh chính hãng.\n" +
+        "Tổng đài chăm sóc khách hàng & khiếu nại: 1800 6060 (Miễn phí cước gọi, từ 08:00 - 21:30 hàng ngày).\n" +
+        "Trung tâm bảo hành toàn quốc tiếp nhận sản phẩm tại 64 tỉnh thành."
+    },
+    {
+      id: 5,
+      chunk_id: "doc-2-chk-2",
+      chunk_index: 1,
+      page_number: 1,
+      title: "dien_may_techstore_chinh_sach_doi_tra.txt - Trang 1 (Mục 2)",
+      content:
+        "2. CHÍNH SÁCH ĐỔI TRẢ TRONG VÒNG 30 NGÀY ĐẦU TIÊN\n" +
+        "- Áp dụng cho: Điện thoại, Laptop, Tablet, Tivi, Tủ lạnh, Máy giặt phát sinh lỗi phần cứng do nhà sản xuất (được xác nhận bởi Kỹ thuật viên TechStore hoặc Hãng).\n" +
+        "- Quyền lợi đổi mới: Đổi ngay 01 sản phẩm mới cùng model, cùng màu sắc hoàn toàn miễn phí (1 ĐỔI 1 TRONG 30 NGÀY).\n" +
+        "- Trường hợp hết model hoặc khách muốn đổi sang dòng khác: Khách hàng được bù trừ chênh lệch theo giá bán niêm yết tại thời điểm đổi.\n" +
+        "- Trường hợp khách hàng muốn hoàn tiền:\n" +
+        "  + Từ ngày 1 đến ngày 15: Thu phí hoàn trả 10% giá trị trên hóa đơn.\n" +
+        "  + Từ ngày 16 đến ngày 30: Thu phí hoàn trả 20% giá trị trên hóa đơn.\n" +
+        "  + Sau 30 ngày: Không áp dụng hoàn tiền, sản phẩm sẽ được gửi bảo hành theo chính sách hãng."
+    },
+    {
+      id: 6,
+      chunk_id: "doc-2-chk-3",
+      chunk_index: 2,
+      page_number: 1,
+      title: "dien_may_techstore_chinh_sach_doi_tra.txt - Trang 1 (Mục 3)",
+      content:
+        "3. ĐIỀU KIỆN TIẾP NHẬN ĐỔI TRẢ\n" +
+        "- Sản phẩm còn đầy đủ hộp nguyên vẹn (không rách, nát, viết vẽ bẩn), phụ kiện đi kèm (củ sạc, cáp, tai nghe, sách HDSD).\n" +
+        "- Thân máy không bị trầy xước, cấn móp, nứt vỡ kính, cong vênh hoặc có dấu hiệu vào nước/chất lỏng.\n" +
+        "- Đã đăng xuất hoàn toàn các tài khoản bảo mật cá nhân: Apple ID / iCloud, Google Account, Samsung Account, Mi Account. TechStore từ chối nhận máy còn khóa tài khoản bảo mật.\n" +
+        "- Có hóa đơn mua hàng điện tử hoặc số điện thoại đăng ký mua hàng trên hệ thống TechStore."
+    },
+    {
+      id: 7,
+      chunk_id: "doc-2-chk-4",
+      chunk_index: 3,
+      page_number: 1,
+      title: "dien_may_techstore_chinh_sach_doi_tra.txt - Trang 1 (Mục 4)",
+      content:
+        "4. BẢO HÀNH ĐIỆN TỬ VÀ THỜI GIAN XỬ LÝ\n" +
+        "- Tất cả sản phẩm được kích hoạt bảo hành điện tử thông qua số Serial / IMEI ngay khi xuất hóa đơn.\n" +
+        "- Thời gian bảo hành tiêu chuẩn: 12 tháng đối với thiết bị chính, 06 tháng đối với phụ kiện đi kèm theo máy.\n" +
+        "- Thời gian xử lý bảo hành: Tối đa 15 ngày làm việc. Nếu quá 15 ngày hãng chưa hoàn tất, TechStore sẽ cấp máy mượn tương đương để quý khách sử dụng tạm thời.\n\n" +
+        "5. CÁC TRƯỜNG HỢP TỪ CHỐI BẢO HÀNH MIỄN PHÍ\n" +
+        "- Sản phẩm hư hỏng do rơi vỡ, va đập, tì đè, ngấm nước, cháy nổ nguồn điện không ổn định.\n" +
+        "- Tự ý can thiệp phần cứng, tháo ốc vít, can thiệp firmware không chính thống (Root Android, Jailbreak iOS).\n" +
+        "- Hư hỏng do côn trùng, động vật gặm nhấm xâm nhập vào bên trong bo mạch."
+    }
+  ]
+};
+
 export const INITIAL_VERIFICATION_REPORTS: Record<number, VerificationReport> = {
   1: {
     id: 1,

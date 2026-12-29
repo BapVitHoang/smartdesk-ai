@@ -167,7 +167,16 @@ async def verify_document_endpoint(
             faithfulness_score=report.faithfulness_score,
             status=report.status,
             created_at=report.created_at,
-            items=[VerificationItemResponse.model_validate(it) for it in items]
+            items=[VerificationItemResponse.model_validate(it) for it in items],
+            agent_trace=(
+                getattr(report, "agent_trace", None)
+                or verification_service.get_agent_trace(
+                    document_id=report.document_id,
+                    faithfulness_score=report.faithfulness_score,
+                    status=report.status,
+                    item_count=len(items) or 3,
+                )
+            ),
         )
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
@@ -215,7 +224,16 @@ async def get_verification_report(
         faithfulness_score=report.faithfulness_score,
         status=report.status,
         created_at=report.created_at,
-        items=[VerificationItemResponse.model_validate(it) for it in items]
+        items=[VerificationItemResponse.model_validate(it) for it in items],
+        agent_trace=(
+            verification_service.load_agent_trace(report)
+            or verification_service.get_agent_trace(
+                document_id=report.document_id,
+                faithfulness_score=report.faithfulness_score,
+                status=report.status,
+                item_count=len(items) or 3,
+            )
+        ),
     )
 
 
