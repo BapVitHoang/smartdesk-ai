@@ -27,6 +27,17 @@ from app.services.verification_service import verification_service
 logger = logging.getLogger("smartdesk.api.documents")
 router = APIRouter()
 
+MAX_INT32 = 2_147_483_647
+
+
+def _ensure_valid_int32_id(val: int, label: str) -> None:
+    """Reject IDs outside PostgreSQL INT4 bounds with HTTP 404 instead of DB overflow 500."""
+    if val < 1 or val > MAX_INT32:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Không tìm thấy {label} với ID {val}."
+        )
+
 
 # ---------------------------------------------------------
 # Workspace-scoped Document Management
@@ -44,6 +55,7 @@ async def upload_document(
     db: AsyncSession = Depends(get_db)
 ) -> DocumentResponse:
     """Upload PDF, TXT, or MD knowledge file for ingestion and recursive chunking."""
+    _ensure_valid_int32_id(workspace_id, "Workspace")
     ws = await db.execute(select(Workspace).where(Workspace.id == workspace_id))
     if not ws.scalar_one_or_none():
         raise HTTPException(
@@ -81,6 +93,7 @@ async def list_workspace_documents(
     db: AsyncSession = Depends(get_db)
 ) -> List[DocumentResponse]:
     """Retrieve all uploaded documents for a specific workspace."""
+    _ensure_valid_int32_id(workspace_id, "Workspace")
     result = await db.execute(
         select(Document)
         .where(Document.workspace_id == workspace_id)
@@ -104,6 +117,7 @@ async def get_document_chunks(
     db: AsyncSession = Depends(get_db)
 ) -> List[DocumentChunkResponse]:
     """Retrieve fine-grained vector chunks of a specific document."""
+    _ensure_valid_int32_id(document_id, "tài liệu")
     result = await db.execute(
         select(KnowledgeChunk)
         .where(KnowledgeChunk.document_id == document_id)
@@ -122,6 +136,7 @@ async def delete_document(
     db: AsyncSession = Depends(get_db)
 ):
     """Safely delete document and cascade chunks/verification reports."""
+    _ensure_valid_int32_id(document_id, "tài liệu")
     deleted = await document_service.delete_document_safely(document_id, db)
     if not deleted:
         raise HTTPException(
@@ -150,6 +165,7 @@ async def verify_document_endpoint(
     2. Parallel RAG self-test
     3. AI Judge faithfulness scoring
     """
+    _ensure_valid_int32_id(document_id, "tài liệu")
     try:
         report = await verification_service.verify_document(document_id, db)
         # Load items
@@ -198,6 +214,7 @@ async def get_verification_report(
     db: AsyncSession = Depends(get_db)
 ) -> VerificationReportResponse:
     """Retrieve detailed faithfulness scoring report and synthetic QA results."""
+    _ensure_valid_int32_id(document_id, "tài liệu")
     report_res = await db.execute(
         select(VerificationReport)
         .where(VerificationReport.document_id == document_id)
@@ -247,6 +264,7 @@ async def publish_document_endpoint(
     db: AsyncSession = Depends(get_db)
 ) -> DocumentPublishResponse:
     """Publish a verified document to make its chunks active in customer RAG."""
+    _ensure_valid_int32_id(document_id, "tài liệu")
     try:
         doc = await verification_service.publish_document(document_id, db)
         return DocumentPublishResponse(

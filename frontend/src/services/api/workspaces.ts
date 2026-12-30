@@ -15,7 +15,8 @@ import {
 } from './client';
 
 const WORKSPACES_STORAGE_KEY = 'smartdesk_fallback_workspaces_v1';
-const REQUEST_TIMEOUT_MS = 12000;
+const REQUEST_TIMEOUT_MS = 25000;
+const RECONCILE_TIMEOUT_MS = 12000;
 
 function generateLocalId(): number {
   return Math.floor(100000 + Math.random() * 899999);
@@ -92,16 +93,23 @@ export async function createWorkspace(
   onToast?: ToastNotifier
 ): Promise<Workspace> {
   const toastFn = onToast || notifyFallback;
+  const normalizedPayload: Partial<Workspace> = {
+    ...payload,
+    name: typeof payload.name === 'string' ? payload.name.trim() : payload.name,
+    slug: typeof payload.slug === 'string' ? payload.slug.trim() : payload.slug,
+  };
+  const normalizedSlug = (normalizedPayload.slug || '').trim().toLowerCase();
+
   const buildLocalWorkspace = (): Workspace => {
     const id = generateLocalId();
     return {
       id,
-      slug: payload.slug || `ws-${id}`,
-      name: payload.name || 'Doanh Nghiệp Mới',
-      industry: payload.industry || 'Chung',
-      persona_name: payload.persona_name || 'AI Assistant',
-      tone_of_voice: payload.tone_of_voice || 'Chuyên nghiệp',
-      business_rules: payload.business_rules || '',
+      slug: normalizedPayload.slug || `ws-${id}`,
+      name: normalizedPayload.name || 'Doanh Nghiệp Mới',
+      industry: normalizedPayload.industry || 'Chung',
+      persona_name: normalizedPayload.persona_name || 'AI Assistant',
+      tone_of_voice: normalizedPayload.tone_of_voice || 'Chuyên nghiệp',
+      business_rules: normalizedPayload.business_rules || '',
       created_at: new Date().toISOString(),
     };
   };
@@ -118,7 +126,7 @@ export async function createWorkspace(
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(normalizedPayload),
       },
       REQUEST_TIMEOUT_MS
     );
@@ -136,6 +144,30 @@ export async function createWorkspace(
   } catch (error: any) {
     if (error instanceof ApiError || !isNetworkError(error)) {
       throw error;
+    }
+    if (error?.name === 'AbortError' && normalizedSlug) {
+      try {
+        const reconcileRes = await fetchWithTimeout(
+          `${API_BASE_URL}/workspaces`,
+          { method: 'GET' },
+          RECONCILE_TIMEOUT_MS
+        );
+        if (reconcileRes.ok) {
+          const serverWorkspaces: Workspace[] = await reconcileRes.json();
+          if (Array.isArray(serverWorkspaces)) {
+            const matched = serverWorkspaces.find(
+              (ws) => (ws.slug || '').trim().toLowerCase() === normalizedSlug
+            );
+            if (matched) {
+              localFallbackWorkspaces = serverWorkspaces;
+              saveFallbackWorkspaces(localFallbackWorkspaces);
+              return matched;
+            }
+          }
+        }
+      } catch {
+        // Ignore reconciliation errors and proceed to offline fallback
+      }
     }
     toastFn(`Tạo doanh nghiệp cục bộ: ${error?.message || 'Mất kết nối máy chủ'}`, 'warning');
     const newWs = buildLocalWorkspace();

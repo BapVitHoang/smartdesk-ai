@@ -336,7 +336,7 @@ export async function getTickets(
 
     const url = `${API_BASE_URL}/tickets${params.toString() ? `?${params.toString()}` : ''}`;
     const headers = getAuthHeaders();
-    const res = await fetchWithTimeout(url, { method: 'GET', headers }, 12000);
+    const res = await fetchWithTimeout(url, { method: 'GET', headers }, 20000);
 
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
@@ -466,7 +466,7 @@ export async function updateTicketStatus(
           ai_draft_reply: aiDraftReply,
         }),
       },
-      12000
+      20000
     );
 
     if (!res.ok) {

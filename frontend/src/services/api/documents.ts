@@ -31,8 +31,9 @@ const DOCS_STORAGE_KEY = 'smartdesk_fallback_documents_v1';
 const CHUNKS_STORAGE_KEY = 'smartdesk_fallback_chunks_v1';
 const REPORTS_STORAGE_KEY = 'smartdesk_fallback_reports_v1';
 
-const REQUEST_TIMEOUT_MS = 12000;
-const UPLOAD_TIMEOUT_MS = 30000;
+const REQUEST_TIMEOUT_MS = 20000;
+const UPLOAD_TIMEOUT_MS = 45000;
+const RECONCILE_TIMEOUT_MS = 12000;
 const VERIFY_TIMEOUT_MS = 60000;
 
 const ALLOWED_EXTENSIONS = ['.pdf', '.txt', '.md'];
@@ -691,15 +692,29 @@ export async function getDocumentChunks(
     localFallbackChunks = { ...localFallbackChunks, [documentId]: data };
     saveFallbackChunks(localFallbackChunks);
     return data;
-  } catch {
+  } catch (error: any) {
     const toastFn = onToast || notifyFallback;
-    const cached = localFallbackChunks[documentId];
-    if (cached && cached.length > 0) {
-      toastFn('Hiển thị các đoạn trích từ bộ nhớ đệm ngoại tuyến.', 'info');
-      return [...cached];
+    if (error instanceof ApiError) {
+      if (
+        documentId >= 100000 &&
+        Array.isArray(localFallbackChunks[documentId]) &&
+        localFallbackChunks[documentId].length > 0
+      ) {
+        toastFn('Hiển thị các đoạn trích từ bộ nhớ đệm ngoại tuyến.', 'info');
+        return [...localFallbackChunks[documentId]];
+      }
+      throw error;
     }
-    toastFn('Không thể tải các đoạn trích từ máy chủ ngoại tuyến.', 'warning');
-    return [];
+    if (isNetworkError(error)) {
+      const cached = localFallbackChunks[documentId];
+      if (Array.isArray(cached) && cached.length > 0) {
+        toastFn('Hiển thị các đoạn trích từ bộ nhớ đệm ngoại tuyến.', 'info');
+        return [...cached];
+      }
+      toastFn('Không thể tải các đoạn trích từ máy chủ ngoại tuyến.', 'warning');
+      return [];
+    }
+    throw error;
   }
 }
 
@@ -731,6 +746,12 @@ export async function uploadDocument(
       UPLOAD_TIMEOUT_MS
     );
     if (!res.ok) {
+      if (res.status === 413) {
+        throw new ApiError(
+          413,
+          'Dung lượng tệp vượt quá giới hạn cho phép của máy chủ (HTTP 413).'
+        );
+      }
       const err = await res.json().catch(() => ({}));
       throw new ApiError(res.status, parseErrorDetail(err, res.status));
     }
@@ -744,6 +765,40 @@ export async function uploadDocument(
   } catch (error: any) {
     if (error instanceof ApiError || !isNetworkError(error)) {
       throw error;
+    }
+    if (error?.name === 'AbortError') {
+      try {
+        const reconcileRes = await fetchWithTimeout(
+          `${API_BASE_URL}/workspaces/${workspaceId}/documents`,
+          { method: 'GET' },
+          RECONCILE_TIMEOUT_MS
+        );
+        if (reconcileRes.ok) {
+          const serverDocs: DocumentItem[] = await reconcileRes.json();
+          if (Array.isArray(serverDocs)) {
+            const matches = serverDocs.filter(
+              (d) => d.filename === file.name && d.file_size === file.size
+            );
+            if (matches.length > 0) {
+              const newest = matches.reduce((best, cur) =>
+                cur.id > best.id ? cur : best
+              );
+              const serverIds = new Set(serverDocs.map((d) => d.id));
+              localFallbackDocuments = [
+                newest,
+                ...serverDocs.filter((d) => d.id !== newest.id),
+                ...localFallbackDocuments.filter(
+                  (d) => d.workspace_id !== workspaceId && !serverIds.has(d.id)
+                ),
+              ];
+              saveFallbackDocuments(localFallbackDocuments);
+              return newest;
+            }
+          }
+        }
+      } catch {
+        // Ignore reconciliation errors and proceed to offline fallback
+      }
     }
     const toastFn = onToast || notifyFallback;
     toastFn(`Ngoại tuyến: Lưu tạm tệp ${file.name} vào kho cục bộ.`, 'warning');
