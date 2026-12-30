@@ -186,6 +186,7 @@ function applyTicketFilters(list: Ticket[], filters?: TicketFilters): Ticket[] {
 /**
  * Create Support Ticket
  * Endpoint: POST /api/v1/tickets
+ * Requires Bearer auth per REQ-SEC-03 (CR-DEVC-01).
  */
 export async function createTicket(
   formData: TicketFormData,
@@ -226,7 +227,6 @@ export async function createTicket(
     setFallbackTickets([localTicket, ...localFallbackTickets]);
     return localTicket;
   }
-
   // REQ-SEC-03 / CR-DEVC-01: Authenticated ticket creation & prompt unauthenticated visitors
   const token = getAuthToken();
   if (!token) {
@@ -235,11 +235,12 @@ export async function createTicket(
     throw new ApiError(401, authRequiredMsg);
   }
   try {
+    const headers = getAuthHeaders({ 'Content-Type': 'application/json' });
     const res = await fetchWithTimeout(
       `${API_BASE_URL}/tickets`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           workspace_id: formData.workspace_id || 1,
           customer_name: formData.fullName,
@@ -254,6 +255,11 @@ export async function createTicket(
     );
 
     if (!res.ok) {
+      if (res.status === 401) {
+        const unauthMsg = 'Phiên làm việc đã hết hạn hoặc chưa đăng nhập. Vui lòng đăng nhập lại.';
+        toastFn(unauthMsg, 'warning');
+        throw new ApiError(401, unauthMsg);
+      }
       const errData = await res.json().catch(() => ({}));
       throw new ApiError(res.status, errData.detail || `Lỗi tạo ticket: HTTP ${res.status}`);
     }
@@ -265,7 +271,9 @@ export async function createTicket(
     return mappedTicket;
   } catch (error: any) {
     if (error instanceof ApiError) {
-      toastFn(error.detail || `Lỗi tạo ticket: HTTP ${error.statusCode}`, 'warning');
+      if (error.statusCode !== 401) {
+        toastFn(error.detail || `Lỗi tạo ticket: HTTP ${error.statusCode}`, 'warning');
+      }
       throw error;
     }
 
@@ -308,20 +316,32 @@ export async function createTicket(
   }
 }
 
+// Track last known X-Total-Count response header from server
+let lastTotalTicketCount: number = 0;
+
+export function getLastTotalTicketCount(): number {
+  return lastTotalTicketCount;
+}
+
+export interface PaginatedTicketsResult {
+  tickets: Ticket[];
+  totalCount: number;
+}
+
 /**
- * List and Filter Tickets
- * Endpoint: GET /api/v1/tickets
+ * Wrapper exposing both ticket list and X-Total-Count header from Backend.
+ * (MRG-DEF-09 / CONTRACTS.md §8.10)
  */
-export async function getTickets(
+export async function getTicketsWithCount(
   filters?: TicketFilters,
   onToast?: ToastNotifier
-): Promise<Ticket[]> {
+): Promise<PaginatedTicketsResult> {
   const toastFn = onToast || notifyFallback;
 
   if (isMockEnabled()) {
-    return applyTicketFilters(localFallbackTickets, filters);
+    const filtered = applyTicketFilters(localFallbackTickets, filters);
+    return { tickets: filtered, totalCount: filtered.length };
   }
-
   try {
     const params = new URLSearchParams();
     if (filters?.workspace_id !== undefined) params.append('workspace_id', String(filters.workspace_id));
@@ -329,8 +349,19 @@ export async function getTickets(
     if (filters?.category) params.append('category', filters.category);
     if (filters?.priority) params.append('priority', filters.priority);
     if (filters?.search) params.append('search', filters.search);
-    if (filters?.skip !== undefined) params.append('skip', String(filters.skip));
-    if (filters?.limit !== undefined) params.append('limit', String(filters.limit));
+
+    // CONTRACTS.md §8.10: limit default is 20
+    const limit = filters?.limit !== undefined ? filters.limit : 20;
+    params.append('limit', String(limit));
+
+    if (filters?.page !== undefined) {
+      params.append('page', String(filters.page));
+      const calculatedSkip = filters.skip !== undefined ? filters.skip : Math.max(0, (filters.page - 1) * limit);
+      params.append('skip', String(calculatedSkip));
+    } else if (filters?.skip !== undefined) {
+      params.append('skip', String(filters.skip));
+    }
+
     if (filters?.sort_by) params.append('sort_by', filters.sort_by);
     if (filters?.sort_order) params.append('sort_order', filters.sort_order);
 
@@ -343,8 +374,11 @@ export async function getTickets(
       throw new ApiError(res.status, errData.detail || `Lỗi máy chủ: HTTP ${res.status}`);
     }
 
+    const totalHeader = res.headers.get('X-Total-Count');
     const data: BackendTicketResponse[] = await res.json();
     const mapped = data.map(mapBackendTicketToFrontend);
+    const totalCount = totalHeader ? parseInt(totalHeader, 10) : mapped.length;
+    lastTotalTicketCount = totalCount;
 
     const hasNarrowingFilters = Boolean(
       filters?.status ||
@@ -357,7 +391,8 @@ export async function getTickets(
     if (!hasNarrowingFilters) {
       setFallbackTickets(mapped);
     }
-    return mapped;
+
+    return { tickets: mapped, totalCount };
   } catch (error: any) {
     if (error instanceof ApiError) {
       toastFn(error.detail || `Lỗi tải danh sách ticket: HTTP ${error.statusCode}`, 'warning');
@@ -376,8 +411,37 @@ export async function getTickets(
       error?.message || 'Đã xảy ra lỗi không xác định khi tải danh sách ticket.',
       'warning'
     );
-    throw error;
+    const filtered = applyTicketFilters(localFallbackTickets, filters);
+    return {
+      tickets: filtered,
+      totalCount: filtered.length,
+    };
   }
+}
+
+/**
+ * List and Filter Tickets
+ * Endpoint: GET /api/v1/tickets
+ * Supports server-side filtering, sorting, and pagination (CR-DEVC-02, REQ-30, REQ-31, MRG-DEF-09).
+ * Defaults limit to 20 per contract specification (CONTRACTS.md §8.10).
+ */
+export async function getTickets(
+  filters?: {
+    workspace_id?: number;
+    status?: string;
+    category?: string;
+    priority?: string;
+    search?: string;
+    page?: number;
+    skip?: number;
+    limit?: number;
+    sort_by?: string;
+    sort_order?: string;
+  },
+  onToast?: ToastNotifier
+): Promise<Ticket[]> {
+  const result = await getTicketsWithCount(filters, onToast);
+  return result.tickets;
 }
 
 /**
@@ -395,7 +459,6 @@ export async function deleteTicket(
     setFallbackTickets(localFallbackTickets.filter((t) => !matchesTicketId(t, cleanId)));
     return true;
   }
-
   try {
     const headers = getAuthHeaders();
     const res = await fetchWithTimeout(
@@ -453,14 +516,14 @@ export async function updateTicketStatus(
       return matchedTicket;
     }
   }
-
   try {
     const backendStatus = mapFrontendStatusToBackend(status);
+    const headers = getAuthHeaders({ 'Content-Type': 'application/json' });
     const res = await fetchWithTimeout(
       `${API_BASE_URL}/tickets/${encodeURIComponent(cleanId)}`,
       {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           status: backendStatus,
           ai_draft_reply: aiDraftReply,
@@ -552,18 +615,20 @@ export async function regenerateAiDraft(
       return matched;
     }
   }
-
   try {
+    const headers = getAuthHeaders();
     const res = await fetchWithTimeout(
       `${API_BASE_URL}/agent/tickets/${encodeURIComponent(cleanId)}/generate-draft`,
       {
         method: 'POST',
+        headers,
       },
       15000
     );
 
     if (!res.ok) {
-      throw new Error(`Server returned HTTP ${res.status}`);
+      const errData = await res.json().catch(() => ({}));
+      throw new ApiError(res.status, errData.detail || `Lỗi máy chủ: HTTP ${res.status}`);
     }
 
     const data: BackendTicketResponse = await res.json();
@@ -575,6 +640,11 @@ export async function regenerateAiDraft(
 
     return updated;
   } catch (error: any) {
+    if (error instanceof ApiError) {
+      toastFn(error.detail || `Lỗi sinh bản thảo AI: HTTP ${error.statusCode}`, 'warning');
+      throw error;
+    }
+
     toastFn(
       'Máy chủ ngoại tuyến, AI Copilot đã tạo bản thảo phản hồi cục bộ.',
       'warning'

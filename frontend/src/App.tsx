@@ -58,7 +58,7 @@ export default function App() {
           setCurrentUser(user);
         }
 
-        const remoteTickets = await getTickets({ workspace_id: currentWorkspaceId }, showToast);
+        const remoteTickets = await getTickets({ workspace_id: currentWorkspaceId, limit: 50 }, showToast);
         if (cancelled) return;
         if (remoteTickets && remoteTickets.length > 0) {
           setTickets(remoteTickets);
@@ -81,6 +81,17 @@ export default function App() {
 
   const handleUserChanged = (newUser: User | null) => {
     setCurrentUser(newUser);
+
+    // Refresh tickets list for new user context (RBAC isolation: admin gets all 43, user gets isolated tickets)
+    getTickets({ workspace_id: currentWorkspaceId, limit: 50 }, showToast)
+      .then((remoteTickets) => {
+        if (remoteTickets && remoteTickets.length > 0) {
+          setTickets(remoteTickets);
+          setSelectedTicket(remoteTickets[0]);
+        }
+      })
+      .catch((err) => console.warn('Failed to refresh tickets on user change:', err));
+
     // RBAC: If switching to normal user, immediately navigate away from admin-only tabs
     if (newUser && newUser.role === 'user' && (activeTab === 'agent' || activeTab === 'knowledge')) {
       setActiveTab('chat');
@@ -151,7 +162,7 @@ export default function App() {
   };
 
   return (
-    <div className="flex flex-col h-screen overflow-hidden bg-slate-100 text-slate-800 antialiased selection:bg-indigo-500 selection:text-white">
+    <div className="flex flex-col h-screen overflow-hidden bg-slate-200 text-slate-800 antialiased selection:bg-indigo-500 selection:text-white">
       {/* Toast Notification Container */}
       {toast && (
         <div
@@ -174,20 +185,18 @@ export default function App() {
         </div>
       )}
 
-      {/* Header & System States Bar */}
+      {/* Header */}
       <Header
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         openTicketsCount={openTicketsCount}
-        demoState={demoState}
-        setDemoState={setDemoState}
         onToast={showToast}
         currentUser={currentUser}
         onUserChanged={handleUserChanged}
       />
 
       {/* Main Screen Viewport */}
-      <main className="flex-1 overflow-hidden flex flex-col bg-slate-100">
+      <main className="flex-1 overflow-hidden flex flex-col bg-slate-200">
         {activeTab === 'chat' && (
           <ChatView
             chatMessages={chatMessages}
