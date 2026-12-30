@@ -141,7 +141,7 @@ export function getRagResponse(question: string, workspaceId: number = 1): {
   if (workspaceId === 2) {
     if (q.includes("niềng") || q.includes("invisalign") || q.includes("mắc cài") || q.includes("trả góp")) {
       return {
-        text: `Bác sĩ SmileCare Bot xin tư vấn về dịch vụ Chỉnh nha & Niềng răng tại phòng khám:`,
+        text: `Trợ lý ảo SmileCare xin tư vấn về dịch vụ Chỉnh nha & Niềng răng tại phòng khám (thông tin tham khảo, không thay thế tư vấn của bác sĩ):`,
         bulletPoints: [
           "Niềng răng mắc cài kim loại tiêu chuẩn: 25.000.000đ - 35.000.000đ.",
           "Niềng răng trong suốt Invisalign (Mỹ): 60.000.000đ - 95.000.000đ tùy mức độ xô lệch.",
@@ -159,13 +159,22 @@ export function getRagResponse(question: string, workspaceId: number = 1): {
       };
     }
 
-    if (q.includes("implant") || q.includes("trụ") || q.includes("răng") || q.includes("cạo vôi") || q.includes("trám")) {
+    if (
+      q.includes("implant") ||
+      q.includes("trụ") ||
+      q.includes("răng") ||
+      q.includes("cạo vôi") ||
+      q.includes("trám") ||
+      q.includes("tẩy trắng") ||
+      q.includes("whitening")
+    ) {
       return {
-        text: `Bác sĩ SmileCare Bot xin gửi thông tin chi phí các dịch vụ nha khoa tổng quát và cấy ghép Implant:`,
+        text: `Trợ lý ảo SmileCare xin gửi thông tin chi phí các dịch vụ nha khoa tổng quát và cấy ghép Implant (giá tham khảo):`,
         bulletPoints: [
-          "Cạo vôi răng và đánh bóng siêu âm: 200.000đ / 2 hàm.",
-          "Trám răng thẩm mỹ bằng Composite hạt Nano: 350.000đ - 500.000đ / răng.",
-          "Cấy ghép Implant Dentium (Hàn Quốc): 14.500.000đ/răng (bảo hành 15 năm). Trụ Straumann (Thụy Sĩ): 28.000.000đ/răng (bảo hành trọn đời).",
+          "Cạo vôi răng và đánh bóng siêu âm: 200.000 VNĐ / 2 hàm.",
+          "Trám răng thẩm mỹ bằng Composite hạt Nano: 350.000 VNĐ - 500.000 VNĐ / răng.",
+          "Tẩy trắng răng tại phòng khám bằng công nghệ Laser Whitening: 1.800.000 VNĐ / liệu trình.",
+          "Cấy ghép Implant Dentium (Hàn Quốc): 14.500.000 VNĐ / răng (bảo hành 15 năm). Trụ Straumann (Thụy Sĩ): 28.000.000 VNĐ / răng (bảo hành trọn đời).",
           "Khám tư vấn và chụp phim X-quang Panorex miễn phí 100%."
         ],
         citations: [
@@ -181,11 +190,11 @@ export function getRagResponse(question: string, workspaceId: number = 1): {
     }
 
     return {
-      text: `Bác sĩ SmileCare Bot xin chào quý khách! Hiện tại trong tài liệu nha khoa chưa có thông tin chính xác về câu hỏi "${question}".`,
+      text: `Trợ lý ảo SmileCare xin chào quý khách! Hiện tại trong tài liệu nha khoa chưa có thông tin chính xác về câu hỏi "${question}". Thông tin của trợ lý chỉ mang tính tham khảo, không thay thế tư vấn của bác sĩ.`,
       bulletPoints: [
         "Nha Khoa SmileCare là cơ sở y tế chuyên khoa răng hàm mặt (niềng răng, implant, bọc sứ, thẩm mỹ).",
         "Nếu quý khách cần tư vấn tình trạng răng miệng hoặc đặt lịch khám với bác sĩ chuyên khoa, quý khách có thể gửi câu hỏi thêm.",
-        "Quý khách vui lòng bấm nút 'Gửi Ticket' để đội ngũ lễ tân và trợ lý nha khoa liên hệ tư vấn trực tiếp."
+        "Quý khách vui lòng bấm nút 'Gửi yêu cầu hỗ trợ' để đội ngũ lễ tân và trợ lý nha khoa liên hệ tư vấn trực tiếp."
       ],
       citations: [
         {
@@ -225,7 +234,7 @@ export function getRagResponse(question: string, workspaceId: number = 1): {
       text: `TechStore Advisor xin chào quý khách! Trong hệ thống chính sách điện máy chưa tìm thấy thông tin chính xác cho câu hỏi "${question}".`,
       bulletPoints: [
         "Hệ thống Điện Máy TechStore hỗ trợ thiết bị điện thoại, laptop, tablet, tivi và gia dụng thông minh.",
-        "Quý khách có thể bấm 'Gửi Ticket' để nhân viên kỹ thuật hoặc tổng đài viên 1800 6060 hỗ trợ nhanh chóng."
+        "Quý khách có thể bấm 'Gửi yêu cầu hỗ trợ' để nhân viên kỹ thuật hoặc tổng đài viên 1800 6060 hỗ trợ nhanh chóng."
       ],
       citations: [
         {
@@ -240,6 +249,51 @@ export function getRagResponse(question: string, workspaceId: number = 1): {
   }
 
   // 3. Workspace 1 (Default): SmartDesk Cloud Support
+  const ticketMatch = question.match(/#?(TICK-\d{3,6})/i);
+  if (ticketMatch) {
+    const targetCode = ticketMatch[1].toUpperCase();
+    const found = INITIAL_TICKETS.find(
+      (t) => t.id.toUpperCase() === targetCode || t.ticket_code?.toUpperCase() === `#${targetCode}`
+    );
+    if (found) {
+      return {
+        text: `Kết quả tra cứu phiếu hỗ trợ #${found.id} từ dữ liệu dự phòng:`,
+        bulletPoints: [
+          `Tiêu đề: ${found.subject}`,
+          `Danh mục: ${found.category} | Ưu tiên: ${found.priority} | Trạng thái: ${found.status}`,
+          `Khách hàng: ${found.customer} (${found.email}) | Cam kết SLA: ${found.slaTime}`
+        ],
+        citations: []
+      };
+    }
+  }
+
+  if (
+    q.includes("2fa") ||
+    q.includes("mfa") ||
+    q.includes("authenticator") ||
+    q.includes("backup recovery") ||
+    (q.includes("khôi phục") && q.includes("tài khoản"))
+  ) {
+    return {
+      text: `Hướng dẫn khôi phục tài khoản khi mất thiết bị xác thực hai yếu tố (2FA / Google Authenticator):`,
+      bulletPoints: [
+        "Sử dụng 1 trong 10 mã khôi phục khẩn cấp dùng một lần (Backup Recovery Codes) được cấp khi bật 2FA.",
+        "Nếu đã dùng hết mã khôi phục, quản trị viên không gian làm việc (Workspace Admin) cần đặt lại MFA thủ công trong Enterprise Console.",
+        "Bạn có thể cấu hình lại Google Authenticator, Authy hoặc khóa bảo mật FIDO2/WebAuthn tại Settings > Security > Two-Factor Authentication."
+      ],
+      citations: [
+        {
+          code: "faq-02: Two-Factor Authentication (2FA) Setup and Recovery",
+          link: "/faq/auth/2fa-recovery",
+          doc_id: "faq-02",
+          title: "Two-Factor Authentication (2FA) Setup and Recovery",
+          source_url: "/faq/auth/2fa-recovery"
+        }
+      ]
+    };
+  }
+
   if (q.includes("hoàn tiền") || q.includes("thanh toán") || q.includes("billing") || q.includes("tiền")) {
     return {
       text: `Dưới đây là thông tin tra cứu tự động về quy định hoàn tiền và xử lý lỗi thanh toán giao dịch:`,
@@ -327,7 +381,7 @@ export function getRagResponse(question: string, workspaceId: number = 1): {
     bulletPoints: [
       "Hệ thống SmartDesk tự động cập nhật chính sách hỗ trợ khách hàng theo chuẩn ITIL v4 mới nhất.",
       "Để điều chỉnh cài đặt tài khoản hoặc quyền truy cập, bạn có thể thực hiện tại mục Hồ sơ người dùng.",
-      "Nếu câu trả lời chưa giải quyết trọn vẹn sự cố, bạn hãy nhấn nút chuyển sang Gửi Ticket phía trên để chuyển giao cho chuyên viên kỹ thuật."
+      "Nếu câu trả lời chưa giải quyết trọn vẹn sự cố, bạn hãy nhấn nút 'Gửi yêu cầu hỗ trợ' phía trên để chuyển giao cho chuyên viên kỹ thuật."
     ],
     citations: [
       {
@@ -413,7 +467,7 @@ export const INITIAL_WORKSPACES: Workspace[] = [
     slug: "smilecare",
     name: "Nha Khoa Thẩm Mỹ SmileCare",
     industry: "Y tế & Nha khoa",
-    persona_name: "Bác sĩ SmileCare Bot",
+    persona_name: "Trợ lý ảo SmileCare",
     tone_of_voice: "Ân cần, chu đáo, đồng cảm, chuyên môn y khoa cao nhưng dễ hiểu.",
     business_rules: "Tư vấn niềng răng, bọc sứ, tẩy trắng, cấy ghép Implant. Báo giá dịch vụ minh bạch. Không đưa ra chỉ định thuốc kháng sinh khi chưa có đơn khám.",
     created_at: "2026-09-02T00:00:00Z"

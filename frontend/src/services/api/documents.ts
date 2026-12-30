@@ -580,17 +580,12 @@ export async function getKnowledgeArticle(
 ): Promise<KnowledgeArticle> {
   const toastFn = onToast || notifyFallback;
 
-  // Normalize candidate doc_ids (e.g. "faq-01", "doc-01", "faq-02: Two-Factor...")
+  // Normalize candidate doc_ids without turning workspace chunk/page numbers into faq-01
   const cleanDocId = (docId || '').split(':')[0].trim().toLowerCase().replace(/^#/, '');
-  const candidates: string[] = [cleanDocId];
-  if (cleanDocId.startsWith('doc-')) {
-    candidates.push(cleanDocId.replace('doc-', 'faq-'));
-  } else if (cleanDocId.startsWith('faq-')) {
-    candidates.push(cleanDocId.replace('faq-', 'doc-'));
-  }
-  const digitMatch = cleanDocId.match(/\d+/);
-  if (digitMatch) {
-    const num = parseInt(digitMatch[0], 10);
+  const candidates: string[] = cleanDocId ? [cleanDocId] : [];
+  const exactFaqOrDocMatch = cleanDocId.match(/^(faq|doc)-?(\d{1,3})$/);
+  if (exactFaqOrDocMatch) {
+    const num = parseInt(exactFaqOrDocMatch[2], 10);
     const paddedFaq = num < 10 ? `faq-0${num}` : `faq-${num}`;
     const paddedDoc = num < 10 ? `doc-0${num}` : `doc-${num}`;
     if (!candidates.includes(paddedFaq)) candidates.push(paddedFaq);
@@ -617,21 +612,22 @@ export async function getKnowledgeArticle(
     toastFn('Đang xem bài viết từ kho tri thức nội bộ SmartDesk (Chế độ Ngoại tuyến).', 'info');
   }
 
+  // Fallback to local INITIAL_FAQ_ARTICLES only when strictly matching the requested article
   const localMatch = INITIAL_FAQ_ARTICLES.find((art) => {
     const artId = art.doc_id.toLowerCase();
     const artTitle = art.title.toLowerCase();
     return (
-      candidates.some((c) => artId === c || artId.includes(c) || c.includes(artId)) ||
-      artTitle.includes(cleanDocId) ||
-      cleanDocId.includes(artTitle.slice(0, 15).toLowerCase())
+      candidates.some((c) => artId === c) ||
+      (cleanDocId.length >= 4 && artTitle.includes(cleanDocId))
     );
   });
 
   if (localMatch) {
+    toastFn('Đang xem bài viết từ kho tri thức nội bộ SmartDesk (Chế độ Ngoại tuyến).', 'info');
     return localMatch;
   }
 
-  return INITIAL_FAQ_ARTICLES[0];
+  throw new ApiError(404, `Không tìm thấy toàn văn tài liệu cho mã '${docId}'.`);
 }
 
 /**
@@ -733,14 +729,16 @@ export async function uploadDocument(
   if (isMockEnabled()) {
     return await storeLocalFallbackDocument(workspaceId, file);
   }
-
+  const toastFn = onToast || notifyFallback;
   try {
     const formData = new FormData();
     formData.append('file', file);
+    const headers = getAuthHeaders();
     const res = await fetchWithTimeout(
       `${API_BASE_URL}/workspaces/${workspaceId}/documents/upload`,
       {
         method: 'POST',
+        headers,
         body: formData,
       },
       UPLOAD_TIMEOUT_MS
@@ -770,7 +768,7 @@ export async function uploadDocument(
       try {
         const reconcileRes = await fetchWithTimeout(
           `${API_BASE_URL}/workspaces/${workspaceId}/documents`,
-          { method: 'GET' },
+          { method: 'GET', headers: getAuthHeaders() },
           RECONCILE_TIMEOUT_MS
         );
         if (reconcileRes.ok) {
@@ -800,7 +798,6 @@ export async function uploadDocument(
         // Ignore reconciliation errors and proceed to offline fallback
       }
     }
-    const toastFn = onToast || notifyFallback;
     toastFn(`Ngoại tuyến: Lưu tạm tệp ${file.name} vào kho cục bộ.`, 'warning');
     return await storeLocalFallbackDocument(workspaceId, file);
   }
@@ -836,9 +833,10 @@ export async function deleteDocument(
   }
 
   try {
+    const headers = getAuthHeaders();
     const res = await fetchWithTimeout(
       `${API_BASE_URL}/documents/${documentId}`,
-      { method: 'DELETE', headers: getAuthHeaders() },
+      { method: 'DELETE', headers },
       REQUEST_TIMEOUT_MS
     );
     if (!res.ok) {
@@ -973,9 +971,10 @@ export async function publishDocument(
   }
 
   try {
+    const headers = getAuthHeaders();
     const res = await fetchWithTimeout(
       `${API_BASE_URL}/documents/${documentId}/publish`,
-      { method: 'POST', headers: getAuthHeaders() },
+      { method: 'POST', headers },
       REQUEST_TIMEOUT_MS
     );
     if (!res.ok) {

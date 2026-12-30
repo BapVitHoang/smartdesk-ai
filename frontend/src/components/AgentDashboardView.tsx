@@ -1,7 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { Inbox, Activity } from 'lucide-react';
 import { Ticket, UIState, TicketStatus, ToastType } from '../types';
-import { getTickets, updateTicketStatus, regenerateAiDraft, deleteTicket } from '../services/api';
+import {
+  getTickets,
+  getTicketsWithCount,
+  getLastTotalTicketCount,
+  updateTicketStatus,
+  regenerateAiDraft,
+  deleteTicket,
+} from '../services/api';
 import { TicketToolbar, TicketList, TicketDetail, TicketSortField } from '../features/agent';
 import { TelemetryPanel } from '../features/telemetry';
 
@@ -40,6 +47,7 @@ export const AgentDashboardView: React.FC<AgentDashboardViewProps> = ({
   const [agentSending, setAgentSending] = useState(false);
   const [isRegeneratingDraft, setIsRegeneratingDraft] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     if (selectedTicket) {
@@ -95,11 +103,32 @@ export const AgentDashboardView: React.FC<AgentDashboardViewProps> = ({
     return timeB - timeA;
   });
 
-  // Client-side pagination
-  const totalPages = Math.max(1, Math.ceil(sortedTickets.length / pageSize));
-  const paginatedTickets = sortedTickets.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  // Server-side total count & paginated items tracking via X-Total-Count header
+  const [serverTotalCount, setServerTotalCount] = useState<number>(getLastTotalTicketCount() || tickets.length);
+  const [serverPageMode, setServerPageMode] = useState<boolean>(false);
 
-  const handleRefreshTickets = async () => {
+  // Sync detail pane: if the selected ticket is filtered out, pick the first matching ticket or clear selection
+  useEffect(() => {
+    if (selectedTicket && !filteredTickets.some((t) => t.id === selectedTicket.id)) {
+      setSelectedTicket(filteredTickets[0] || null);
+    }
+  }, [filterType, selectedCategory, searchTerm, tickets]);
+
+  useEffect(() => {
+    const lastCount = getLastTotalTicketCount();
+    if (lastCount > 0) {
+      setServerTotalCount(lastCount);
+    }
+  }, [tickets]);
+
+  const effectiveTotal = serverTotalCount > 0 ? serverTotalCount : sortedTickets.length;
+  const totalPages = Math.max(1, Math.ceil(effectiveTotal / pageSize));
+  // When serverPageMode is active, `tickets` already holds the exact slice for `currentPage`.
+  const paginatedTickets = serverPageMode
+    ? sortedTickets
+    : sortedTickets.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  const fetchServerTickets = async (targetPage: number, silent = false) => {
     setIsRefreshing(true);
     try {
       const filters: {
@@ -109,15 +138,19 @@ export const AgentDashboardView: React.FC<AgentDashboardViewProps> = ({
         search?: string;
         workspace_id?: number;
         sort_by?: string;
-      } = { sort_by: sortBy };
+        page?: number;
+        limit?: number;
+      } = { sort_by: sortBy, page: targetPage, limit: pageSize };
       if (filterType === 'open') filters.status = 'open';
       if (filterType === 'urgent') filters.priority = 'Urgent';
       if (selectedCategory !== 'all') filters.category = selectedCategory;
       if (searchTerm.trim()) filters.search = searchTerm.trim();
       if (currentWorkspaceId) filters.workspace_id = currentWorkspaceId;
 
-      const fresh = await getTickets(Object.keys(filters).length > 0 ? filters : undefined, onToast);
-      if (setTickets && Array.isArray(fresh)) {
+      const { tickets: fresh, totalCount } = await getTicketsWithCount(filters, silent ? undefined : onToast);
+      setServerPageMode(true);
+      setServerTotalCount(totalCount);
+      if (setTickets) {
         setTickets(fresh);
         if (selectedTicket) {
           const matched = fresh.find((t) => t.id === selectedTicket.id);
@@ -126,12 +159,49 @@ export const AgentDashboardView: React.FC<AgentDashboardViewProps> = ({
           setSelectedTicket(fresh[0] || null);
         }
       }
-      onToast('Đã cập nhật danh sách ticket từ máy chủ!', 'success');
+      if (fresh.length === 0) {
+        setSelectedTicket(null);
+      } else if (!selectedTicket || !fresh.some((t) => t.id === selectedTicket.id)) {
+        setSelectedTicket(fresh[0]);
+      }
+      if (!silent) {
+        onToast('Đã cập nhật danh sách yêu cầu từ máy chủ.', 'success');
+      }
+      setLoadFailed(false);
     } catch {
-      onToast('Không thể làm mới danh sách ticket.', 'warning');
+      setServerPageMode(false);
+      setLoadFailed(true);
+      if (!silent) {
+        onToast('Không làm mới được danh sách yêu cầu. Kiểm tra kết nối rồi thử lại.', 'warning');
+      }
     } finally {
       setIsRefreshing(false);
     }
+  };
+
+  // Fetch matching tickets from backend whenever search/filter/sort/page/workspace changes
+  useEffect(() => {
+    if (dashboardView !== 'tickets') return;
+    const timer = setTimeout(() => {
+      fetchServerTickets(currentPage, true);
+    }, searchTerm.trim() ? 250 : 0);
+    return () => clearTimeout(timer);
+  }, [dashboardView, currentPage, filterType, selectedCategory, searchTerm, sortBy, currentWorkspaceId]);
+
+  // Real list state; the header preview switcher (dev builds only) can still force a state for demos.
+  const listState: UIState =
+    demoState !== 'success'
+      ? demoState
+      : isRefreshing && tickets.length === 0
+        ? 'loading'
+        : loadFailed && tickets.length === 0
+          ? 'error'
+          : filteredTickets.length === 0
+            ? 'empty'
+            : 'success';
+
+  const handleRefreshTickets = async () => {
+    await fetchServerTickets(currentPage, false);
   };
 
   const handleDeleteTicket = async (ticketId: string) => {
@@ -146,7 +216,7 @@ export const AgentDashboardView: React.FC<AgentDashboardViewProps> = ({
         setSelectedTicket(remaining.length > 0 ? remaining[0] : null);
       }
     } catch (err: any) {
-      onToast(err?.detail || err?.message || `Không thể xóa ticket #${ticketId}.`, 'error');
+      onToast(err?.detail || err?.message || `Không xóa được yêu cầu #${ticketId}. Vui lòng thử lại.`, 'error');
     }
   };
 
@@ -158,6 +228,7 @@ export const AgentDashboardView: React.FC<AgentDashboardViewProps> = ({
       setSelectedTicket(updated);
       onToast(`Đã cập nhật trạng thái #${selectedTicket.id} sang ${newStatus}!`, 'info');
     } catch (err: any) {
+      // Keep UI state synchronized with server truth; do not apply status change when API call fails
       onToast(
         err?.detail || err?.message || `Không thể cập nhật trạng thái #${selectedTicket.id}.`,
         'error'
@@ -190,16 +261,16 @@ export const AgentDashboardView: React.FC<AgentDashboardViewProps> = ({
       setAgentReplyText(updated.draftReply);
       setSelectedTicket(updated);
       onUpdateTicketStatus(selectedTicket.id, selectedTicket.status, updated.draftReply);
-      onToast(`Đã tạo lại AI Draft thành công từ Copilot cho #${selectedTicket.id}!`, 'success');
+      onToast(`Đã tạo lại bản nháp AI cho #${selectedTicket.id}.`, 'success');
     } catch {
-      onToast('Không thể tạo lại AI Draft. Vui lòng thử lại.', 'error');
+      onToast('Chưa tạo lại được bản nháp AI. Vui lòng thử lại sau ít giây.', 'error');
     } finally {
       setIsRegeneratingDraft(false);
     }
   };
 
   return (
-    <div id="screen-agent-dashboard" className="flex-1 flex flex-col h-full overflow-hidden bg-slate-50">
+    <div id="screen-agent-dashboard" className="flex-1 flex flex-col h-full overflow-hidden bg-slate-200">
       {/* Thanh điều hướng chế độ xem: Hàng đợi Ticket vs Giám sát AI Telemetry */}
       <div className="bg-white border-b border-slate-200 px-4 py-2.5 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2">
@@ -240,7 +311,7 @@ export const AgentDashboardView: React.FC<AgentDashboardViewProps> = ({
       </div>
 
       {dashboardView === 'telemetry' ? (
-        <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6 bg-slate-50/50">
+        <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6">
           <div className="max-w-6xl mx-auto">
             <TelemetryPanel onToast={onToast} />
           </div>
@@ -259,7 +330,7 @@ export const AgentDashboardView: React.FC<AgentDashboardViewProps> = ({
               sortBy={sortBy}
               setSortBy={setSortBy}
               ticketCount={filteredTickets.length}
-              demoState={demoState}
+              demoState={listState}
               isRefreshing={isRefreshing}
               onRefresh={handleRefreshTickets}
             />
@@ -268,7 +339,7 @@ export const AgentDashboardView: React.FC<AgentDashboardViewProps> = ({
               tickets={paginatedTickets}
               selectedTicket={selectedTicket}
               onSelectTicket={setSelectedTicket}
-              demoState={demoState}
+              demoState={listState}
               onRetry={async () => {
                 setDemoState('success');
                 await handleRefreshTickets();
@@ -279,7 +350,7 @@ export const AgentDashboardView: React.FC<AgentDashboardViewProps> = ({
             {totalPages > 1 && (
               <div className="p-2.5 bg-white border-t border-slate-200 flex items-center justify-between text-xs text-slate-500 shrink-0">
                 <span>
-                  Trang <strong>{currentPage}</strong> / {totalPages} ({sortedTickets.length} tickets)
+                  Trang <strong>{currentPage}</strong> / {totalPages} (Tổng cộng {effectiveTotal} yêu cầu)
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -302,10 +373,10 @@ export const AgentDashboardView: React.FC<AgentDashboardViewProps> = ({
           </div>
 
           {/* CỘT PHẢI: CHI TIẾT TICKET, XÓA TICKET & AI SUGGESTED DRAFT REPLY */}
-          <div className="flex-1 bg-slate-50/50 flex flex-col h-full overflow-y-auto custom-scrollbar p-4 sm:p-6">
+          <div className="flex-1 flex flex-col h-full overflow-y-auto custom-scrollbar p-4 sm:p-6">
             <TicketDetail
               selectedTicket={selectedTicket}
-              demoState={demoState}
+              demoState={listState}
               agentReplyText={agentReplyText}
               setAgentReplyText={setAgentReplyText}
               isRegeneratingDraft={isRegeneratingDraft}

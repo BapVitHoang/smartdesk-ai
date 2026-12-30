@@ -2,7 +2,7 @@
 
 **Author / Developer:** Dev A (AI Engine - `@TheOrijinnn`)  
 **Date:** 2026-10-23  
-**Status:** Pending  
+**Status:** LEFT FOR OWNER (`backend/app/services/document_service.py` is owned by Dev B; SmartDesk AI already implements 4 AI capabilities — A: RAG, B: Tool Calling, C: Structured Output, E: Multi-Agent Verification — exceeding the 3-capability minimum for a 3-member team per `REQ-12`)  
 **Target Module / Owner:** Dev B (Platform & Document Ingestion - `backend/app/services/document_service.py`) & Integrator (`backend/app/core/config.py`)
 
 ---
@@ -84,3 +84,10 @@ async def _extract_text_from_pdf(self, content: bytes) -> str:
 - [ ] Reviewed by Dev B (`@BapVitHoang`)
 - [ ] Reviewed by Lead / Integration Owner
 - [ ] Verified with `python -m pytest backend/tests/test_workspace_and_verification.py -v`
+
+---
+
+## 5. Post-Merge Integration Requests (Prompt M / S-A)
+
+REQ-AI-01 | docs/spec/CONTRACTS.md:55 | In CONTRACTS.md §2, add "config_error" to status Literal["success", "fallback", "refused", "config_error"] (called in rag_service.py:448 and ticket_copilot_service.py:186 on LLMConfigException to prevent false HTTP 429 cooldowns) | integrator | PENDING
+

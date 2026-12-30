@@ -10,6 +10,7 @@ import {
   ToastNotifier,
   notifyFallback,
   fetchWithTimeout,
+  getAuthHeaders,
   isMockEnabled,
   isNetworkError,
 } from './client';
@@ -70,9 +71,9 @@ export async function getWorkspaces(onToast?: ToastNotifier): Promise<Workspace[
       throw new ApiError(res.status, parseErrorDetail(err, res.status));
     }
     const data: Workspace[] = await res.json();
-    localFallbackWorkspaces = data;
+    localFallbackWorkspaces = [...data];
     saveFallbackWorkspaces(localFallbackWorkspaces);
-    return data;
+    return [...data];
   } catch (error: any) {
     if (error instanceof ApiError && !isNetworkError(error)) {
       const toastFn = onToast || notifyFallback;
@@ -80,11 +81,11 @@ export async function getWorkspaces(onToast?: ToastNotifier): Promise<Workspace[
         `Không thể tải danh sách doanh nghiệp (${error.detail}). Đang dùng dữ liệu cục bộ.`,
         'warning'
       );
-      return localFallbackWorkspaces;
+      return [...localFallbackWorkspaces];
     }
     const toastFn = onToast || notifyFallback;
     toastFn('Chế độ ngoại tuyến: Nạp danh sách doanh nghiệp cục bộ.', 'info');
-    return localFallbackWorkspaces;
+    return [...localFallbackWorkspaces];
   }
 }
 
@@ -93,40 +94,44 @@ export async function createWorkspace(
   onToast?: ToastNotifier
 ): Promise<Workspace> {
   const toastFn = onToast || notifyFallback;
-  const normalizedPayload: Partial<Workspace> = {
-    ...payload,
-    name: typeof payload.name === 'string' ? payload.name.trim() : payload.name,
-    slug: typeof payload.slug === 'string' ? payload.slug.trim() : payload.slug,
-  };
-  const normalizedSlug = (normalizedPayload.slug || '').trim().toLowerCase();
+  const cleanSlug = (payload.slug || '').trim().toLowerCase();
+  const cleanName = (payload.name || '').trim();
+  const cleanPayload = { ...payload, slug: cleanSlug, name: cleanName };
 
   const buildLocalWorkspace = (): Workspace => {
     const id = generateLocalId();
     return {
       id,
-      slug: normalizedPayload.slug || `ws-${id}`,
-      name: normalizedPayload.name || 'Doanh Nghiệp Mới',
-      industry: normalizedPayload.industry || 'Chung',
-      persona_name: normalizedPayload.persona_name || 'AI Assistant',
-      tone_of_voice: normalizedPayload.tone_of_voice || 'Chuyên nghiệp',
-      business_rules: normalizedPayload.business_rules || '',
+      slug: cleanSlug || `ws-${id}`,
+      name: cleanName || 'Doanh Nghiệp Mới',
+      industry: (payload.industry || 'Chung').trim() || 'Chung',
+      persona_name: (payload.persona_name || 'AI Assistant').trim() || 'AI Assistant',
+      tone_of_voice: (payload.tone_of_voice || 'Chuyên nghiệp').trim() || 'Chuyên nghiệp',
+      business_rules: (payload.business_rules || '').trim(),
       created_at: new Date().toISOString(),
     };
   };
 
   if (isMockEnabled()) {
+    if (!cleanSlug || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(cleanSlug)) {
+      throw new ApiError(400, 'Mã slug không hợp lệ. Chỉ dùng chữ thường, số và dấu gạch ngang.');
+    }
+    if (localFallbackWorkspaces.some((w) => w.slug.toLowerCase() === cleanSlug)) {
+      throw new ApiError(400, `Slug '${cleanSlug}' đã tồn tại trong hệ thống.`);
+    }
     const newWs = buildLocalWorkspace();
     localFallbackWorkspaces = [...localFallbackWorkspaces, newWs];
     saveFallbackWorkspaces(localFallbackWorkspaces);
     return newWs;
   }
   try {
+    const headers = getAuthHeaders({ 'Content-Type': 'application/json' });
     const res = await fetchWithTimeout(
       `${API_BASE_URL}/workspaces`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(normalizedPayload),
+        headers,
+        body: JSON.stringify(cleanPayload),
       },
       REQUEST_TIMEOUT_MS
     );
@@ -136,7 +141,7 @@ export async function createWorkspace(
     }
     const data: Workspace = await res.json();
     localFallbackWorkspaces = [
-      ...localFallbackWorkspaces.filter((w) => w.id !== data.id),
+      ...localFallbackWorkspaces.filter((w) => w.id !== data.id && w.slug !== data.slug),
       data,
     ];
     saveFallbackWorkspaces(localFallbackWorkspaces);
@@ -145,7 +150,7 @@ export async function createWorkspace(
     if (error instanceof ApiError || !isNetworkError(error)) {
       throw error;
     }
-    if (error?.name === 'AbortError' && normalizedSlug) {
+    if (error?.name === 'AbortError' && cleanSlug) {
       try {
         const reconcileRes = await fetchWithTimeout(
           `${API_BASE_URL}/workspaces`,
@@ -156,7 +161,7 @@ export async function createWorkspace(
           const serverWorkspaces: Workspace[] = await reconcileRes.json();
           if (Array.isArray(serverWorkspaces)) {
             const matched = serverWorkspaces.find(
-              (ws) => (ws.slug || '').trim().toLowerCase() === normalizedSlug
+              (ws) => (ws.slug || '').trim().toLowerCase() === cleanSlug
             );
             if (matched) {
               localFallbackWorkspaces = serverWorkspaces;
@@ -168,6 +173,16 @@ export async function createWorkspace(
       } catch {
         // Ignore reconciliation errors and proceed to offline fallback
       }
+    }
+    if (!cleanSlug || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(cleanSlug)) {
+      const msg = 'Mã slug không hợp lệ. Chỉ dùng chữ thường, số và dấu gạch ngang.';
+      toastFn(msg, 'warning');
+      throw new ApiError(400, msg);
+    }
+    if (localFallbackWorkspaces.some((w) => w.slug.toLowerCase() === cleanSlug)) {
+      const msg = `Slug '${cleanSlug}' đã tồn tại trong hệ thống.`;
+      toastFn(msg, 'warning');
+      throw new ApiError(400, msg);
     }
     toastFn(`Tạo doanh nghiệp cục bộ: ${error?.message || 'Mất kết nối máy chủ'}`, 'warning');
     const newWs = buildLocalWorkspace();
@@ -200,11 +215,12 @@ export async function updateWorkspace(
     return applyLocalUpdate();
   }
   try {
+    const headers = getAuthHeaders({ 'Content-Type': 'application/json' });
     const res = await fetchWithTimeout(
       `${API_BASE_URL}/workspaces/${id}`,
       {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(payload),
       },
       REQUEST_TIMEOUT_MS
