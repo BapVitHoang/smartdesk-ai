@@ -23,7 +23,7 @@ import {
   Workspace,
   DemoState
 } from '../types';
-import { createTicket, getWorkspaces } from '../services/api';
+import { createTicket, getWorkspaces, getCachedWorkspaces } from '../services/api';
 import { getAuthToken, ApiError } from '../services/api/client';
 
 interface TicketFormViewProps {
@@ -45,7 +45,7 @@ export const TicketFormView: React.FC<TicketFormViewProps> = ({
   currentWorkspaceId = 1,
   demoState,
 }) => {
-  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [workspaces, setWorkspaces] = useState<Workspace[]>(() => getCachedWorkspaces());
   const [formData, setFormData] = useState<TicketFormData>({
     fullName: initialData?.fullName || '',
     email: initialData?.email || '',
@@ -99,6 +99,11 @@ export const TicketFormView: React.FC<TicketFormViewProps> = ({
       if (initialData.subject || initialData.message) {
         onToast('Đã tự động trích xuất nội dung từ đoạn chat sang biểu mẫu Ticket!', 'info');
       }
+    } else if (currentWorkspaceId) {
+      setFormData((prev) => ({
+        ...prev,
+        workspace_id: currentWorkspaceId,
+      }));
     }
   }, [initialData, currentWorkspaceId]);
 
@@ -490,8 +495,10 @@ export const TicketFormView: React.FC<TicketFormViewProps> = ({
                     {ws.name} ({ws.slug})
                   </option>
                 ))}
-                {workspaces.length === 0 && (
-                  <option value={currentWorkspaceId || 1}>Không gian #{currentWorkspaceId || 1}</option>
+                {!workspaces.some((ws) => ws.id === (formData.workspace_id || currentWorkspaceId || 1)) && (
+                  <option value={formData.workspace_id || currentWorkspaceId || 1}>
+                    Không gian #{formData.workspace_id || currentWorkspaceId || 1}
+                  </option>
                 )}
               </select>
             </div>

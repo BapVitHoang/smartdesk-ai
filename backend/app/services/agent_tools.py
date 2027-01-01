@@ -10,11 +10,12 @@ from sqlalchemy import desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.prompts import prompt_registry
+from app.models.document import Document
 from app.models.knowledge import FAQItem, KnowledgeChunk
 from app.models.ticket import Ticket
 from app.schemas.chat import PendingActionSchema
 from app.schemas.ticket import TicketCreate
-from app.services.fallback_service import fallback_service
+from app.services.fallback_service import BM25Engine, fallback_service
 from app.services.ticket_copilot_service import ticket_copilot_service
 from app.services.ticket_service import ticket_service
 
@@ -424,45 +425,100 @@ async def handle_lookup_customer_tickets(
     }
 
 
+def _clean_markdown_snippet(text: str, max_len: int = 180) -> str:
+    """Strips Markdown syntax markers and truncates on a word boundary so snippets never leak broken ** tokens."""
+    if not text:
+        return ""
+    cleaned = re.sub(r"^\s*#{1,6}\s+", "", text, flags=re.MULTILINE)
+    cleaned = cleaned.replace("**", "").replace("__", "").replace("`", "")
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if len(cleaned) <= max_len:
+        return cleaned
+    trimmed = cleaned[:max_len].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    return f"{trimmed}..." if trimmed else f"{cleaned[:max_len]}..."
+
+
 async def handle_search_workspace_knowledge(
     query: str,
     workspace_id: int = 1,
     session: Optional[AsyncSession] = None,
 ) -> Dict[str, Any]:
-    """Tool 2: Read-only search over published workspace knowledge chunks and curated FAQs."""
-    matches: List[Dict[str, Any]] = []
+    """Tool 2: Read-only BM25 search over published workspace knowledge chunks and curated FAQs."""
+    candidates: List[Dict[str, Any]] = []
+    seen_ids: set[str] = set()
+
     if session is not None:
         chunk_res = await session.execute(
             select(KnowledgeChunk)
-            .where(KnowledgeChunk.workspace_id == workspace_id)
-            .limit(10)
+            .outerjoin(Document, KnowledgeChunk.document_id == Document.id)
+            .where(
+                KnowledgeChunk.workspace_id == workspace_id,
+                or_(
+                    KnowledgeChunk.document_id.is_(None),
+                    Document.status == "published",
+                ),
+            )
         )
-        for chk in chunk_res.scalars().all():
-            if any(
-                tok in chk.content.lower()
-                for tok in query.lower().split()
-                if len(tok) > 2
-            ):
-                matches.append(
+        published_chunks = [
+            {
+                "doc_id": chk.chunk_id,
+                "title": chk.title,
+                "content": chk.content,
+                "source_url": chk.source_url,
+            }
+            for chk in chunk_res.scalars().all()
+        ]
+        if published_chunks:
+            bm25_ws = BM25Engine()
+            bm25_ws.fit(published_chunks)
+            for item_dict, b_score in bm25_ws.score(query):
+                if not b_score or b_score < 1.0:
+                    continue
+                if item_dict["doc_id"] in seen_ids:
+                    continue
+                seen_ids.add(item_dict["doc_id"])
+                candidates.append(
                     {
-                        "doc_id": chk.chunk_id,
-                        "title": chk.title,
-                        "snippet": chk.content[:180],
+                        "doc_id": item_dict["doc_id"],
+                        "title": item_dict["title"],
+                        "snippet": _clean_markdown_snippet(item_dict["content"]),
+                        "source_url": item_dict.get("source_url", "/docs"),
+                        "score": min(0.92, round(0.55 + (b_score / 12.0), 2)),
                     }
                 )
 
-    if not matches and workspace_id == 1:
-        fb = fallback_service.match_faq(query, workspace_id=1)
-        return {
-            "found": len(fb.get("citations", [])) > 0,
-            "results": fb.get("citations", []),
-            "message": fb.get("response", ""),
-        }
+    if workspace_id == 1:
+        ranked_faqs = fallback_service.bm25.score(query)
+        for faq_item, f_score in ranked_faqs:
+            if not f_score or f_score < 1.2:
+                continue
+            doc_id = faq_item.get("doc_id", "")
+            if doc_id in seen_ids:
+                continue
+            seen_ids.add(doc_id)
+            candidates.append(
+                {
+                    "doc_id": doc_id,
+                    "title": faq_item.get("title", ""),
+                    "snippet": _clean_markdown_snippet(faq_item.get("content", "")),
+                    "source_url": faq_item.get("source_url", "/faq"),
+                    "score": min(0.95, round(0.55 + (f_score / 15.0), 2)),
+                }
+            )
+
+    candidates.sort(key=lambda item: item.get("score", 0.0), reverse=True)
+    top_matches = candidates[:3]
+    for item in top_matches:
+        item.pop("score", None)
 
     return {
-        "found": len(matches) > 0,
-        "results": matches[:3],
-        "message": f"Tìm thấy {len(matches[:3])} đoạn tài liệu liên quan trong Workspace #{workspace_id}.",
+        "found": len(top_matches) > 0,
+        "results": top_matches,
+        "message": (
+            f"Tìm thấy {len(top_matches)} đoạn tài liệu liên quan trong Workspace #{workspace_id}."
+            if top_matches
+            else f"Không tìm thấy tài liệu phù hợp trong kho tri thức của Workspace #{workspace_id}."
+        ),
     }
 
 
@@ -587,7 +643,7 @@ def register_default_tools(registry: AgentToolRegistry) -> None:
     registry.register(
         ToolDefinition(
             name="search_workspace_knowledge",
-            description="Tìm kiếm nhanh quy định và chính sách trong kho tri thức của Workspace hiện tại.",
+            description="Chỉ dùng khi người dùng yêu cầu rõ ràng liệt kê hoặc tìm tên tệp/tài liệu trong kho tri thức. Không dùng cho câu hỏi hỏi đáp, hướng dẫn 2FA/mật khẩu, chính sách hay giá cả thông thường.",
             parameters_schema={
                 "type": "object",
                 "properties": {

@@ -16,7 +16,7 @@ import {
 } from './client';
 
 const WORKSPACES_STORAGE_KEY = 'smartdesk_fallback_workspaces_v1';
-const REQUEST_TIMEOUT_MS = 12000;
+const REQUEST_TIMEOUT_MS = 20000;
 
 function generateLocalId(): number {
   return Math.floor(100000 + Math.random() * 899999);
@@ -55,11 +55,15 @@ function parseErrorDetail(err: any, status: number): string {
 
 let localFallbackWorkspaces: Workspace[] = loadFallbackWorkspaces();
 
+export function getCachedWorkspaces(): Workspace[] {
+  return localFallbackWorkspaces.map((ws) => ({ ...ws }));
+}
+
 export async function getWorkspaces(onToast?: ToastNotifier): Promise<Workspace[]> {
   if (isMockEnabled()) {
-    return localFallbackWorkspaces;
+    return getCachedWorkspaces();
   }
-  try {
+  const fetchOnce = async (): Promise<Workspace[]> => {
     const res = await fetchWithTimeout(
       `${API_BASE_URL}/workspaces`,
       { method: 'GET' },
@@ -73,18 +77,31 @@ export async function getWorkspaces(onToast?: ToastNotifier): Promise<Workspace[
     localFallbackWorkspaces = [...data];
     saveFallbackWorkspaces(localFallbackWorkspaces);
     return [...data];
+  };
+
+  try {
+    return await fetchOnce();
   } catch (error: any) {
+    if (isNetworkError(error)) {
+      try {
+        return await fetchOnce();
+      } catch (retryError: any) {
+        const toastFn = onToast || notifyFallback;
+        toastFn('Chế độ ngoại tuyến: Nạp danh sách doanh nghiệp cục bộ.', 'info');
+        return getCachedWorkspaces();
+      }
+    }
     if (error instanceof ApiError && !isNetworkError(error)) {
       const toastFn = onToast || notifyFallback;
       toastFn(
         `Không thể tải danh sách doanh nghiệp (${error.detail}). Đang dùng dữ liệu cục bộ.`,
         'warning'
       );
-      return [...localFallbackWorkspaces];
+      return getCachedWorkspaces();
     }
     const toastFn = onToast || notifyFallback;
     toastFn('Chế độ ngoại tuyến: Nạp danh sách doanh nghiệp cục bộ.', 'info');
-    return [...localFallbackWorkspaces];
+    return getCachedWorkspaces();
   }
 }
 

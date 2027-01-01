@@ -39,6 +39,7 @@ export async function getAiUsageSummary(limit = 20): Promise<ExtendedAIUsageStat
     refused_count: 2,
     error_count: 0,
     cooldown_active: false,
+    is_fallback: true,
     model_breakdown: {
       'gemini-3.5-flash-lite': 38,
       'seed_faq_bm25': 4,
@@ -88,7 +89,7 @@ export async function getAiUsageSummary(limit = 20): Promise<ExtendedAIUsageStat
     const res = await fetchWithTimeout(
       `${API_BASE_URL}/agent/ai-usage?limit=${limit}`,
       { method: 'GET', headers },
-      4000
+      15000
     );
     if (!res.ok) throw new ApiError(res.status, 'Không thể tải thống kê AI');
     const data = await res.json();

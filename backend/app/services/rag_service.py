@@ -185,13 +185,11 @@ class RAGService:
             except Exception as e:
                 logger.warning(f"Hybrid BM25 workspace chunk search failed: {e}")
 
-        # 3. For default workspace, blend with curated FAQ items with deduplication and relevance threshold
-        if len(docs) < top_k and ws_id == 1:
+        # 3. For default workspace, ALWAYS blend & rank curated FAQ items with deduplication and relevance threshold
+        if ws_id == 1:
             ranked = fallback_service.bm25.score(query)
             if ranked:
                 for doc_item, score_val in ranked:
-                    if len(docs) >= top_k:
-                        break
                     # Require non-trivial BM25 lexical overlap so out-of-scope queries do not pull irrelevant FAQs
                     if not score_val or score_val < 1.2:
                         continue
@@ -210,6 +208,7 @@ class RAGService:
                             }
                         )
 
+        docs.sort(key=lambda d: d.get("score", 0.0), reverse=True)
         return docs[:top_k]
 
     async def answer_query(
@@ -237,6 +236,7 @@ class RAGService:
 
         # 0. Agent Tool Router: LLM native function calling, keyword router when the LLM is down (Capability B - REQ-14)
         routing_info: Dict[str, Any] = {}
+        routed_tools: List[str] = []
         try:
             tool_result = await detect_and_route_tool(
                 query=query,
@@ -246,7 +246,30 @@ class RAGService:
                 routing_info=routing_info,
             )
             routed_by_llm = routing_info.get("router") == "llm"
-            if tool_result is not None:
+            if (
+                tool_result is not None
+                and tool_result.get("tools_called") == ["search_workspace_knowledge"]
+            ):
+                # Do not short-circuit with raw snippets; flow through full grounded RAG with citations.
+                routed_tools = ["search_workspace_knowledge"]
+                if routed_by_llm:
+                    await log_ai_call(
+                        endpoint="/api/v1/chat",
+                        prompt_version=prompt_registry.get_prompt_version(
+                            "agent_tool_router"
+                        ),
+                        provider=llm_service.provider,
+                        model_name=llm_service.active_model_name,
+                        tools_called=routed_tools,
+                        input_tokens=llm_service.last_input_tokens,
+                        output_tokens=llm_service.last_output_tokens,
+                        cost_usd=llm_service.last_cost_usd,
+                        latency_ms=round((time.perf_counter() - overall_start) * 1000, 2),
+                        status="success",
+                        workspace_id=ws_id,
+                        session=session,
+                    )
+            elif tool_result is not None:
                 latency_ms = round((time.perf_counter() - overall_start) * 1000, 2)
                 await log_ai_call(
                     endpoint="/api/v1/chat",
@@ -284,7 +307,7 @@ class RAGService:
                     tools_called=tool_result["tools_called"],
                     pending_action=tool_result["pending_action"],
                 )
-            if routed_by_llm:
+            elif routed_by_llm:
                 await log_ai_call(
                     endpoint="/api/v1/chat",
                     prompt_version=prompt_registry.get_prompt_version(
@@ -321,7 +344,7 @@ class RAGService:
                 prompt_version=prompt_ver,
                 provider="bm25_fallback",
                 model_name="seed_faq_bm25",
-                tools_called=[],
+                tools_called=routed_tools,
                 input_tokens=0,
                 output_tokens=0,
                 cost_usd=0.0,
@@ -338,7 +361,7 @@ class RAGService:
                 is_fallback=True,
                 fallback_reason="FREE_TIER_RATE_LIMIT_COOLDOWN",
                 escalation_recommended=fb_result.get("escalation_recommended", True),
-                tools_called=[],
+                tools_called=routed_tools,
                 pending_action=None,
             )
 
@@ -511,7 +534,7 @@ class RAGService:
                 prompt_version=prompt_ver,
                 provider=llm_service.provider,
                 model_name=llm_service.active_model_name,
-                tools_called=[],
+                tools_called=routed_tools,
                 input_tokens=llm_service.last_input_tokens,
                 output_tokens=llm_service.last_output_tokens,
                 cost_usd=llm_service.last_cost_usd,
@@ -528,7 +551,7 @@ class RAGService:
                 confidence=confidence,
                 is_fallback=False,
                 escalation_recommended=escalation_recommended,
-                tools_called=[],
+                tools_called=routed_tools,
                 pending_action=None,
             )
 
@@ -556,7 +579,7 @@ class RAGService:
                 prompt_version=prompt_ver,
                 provider="bm25_fallback",
                 model_name="seed_faq_bm25",
-                tools_called=[],
+                tools_called=routed_tools,
                 input_tokens=0,
                 output_tokens=0,
                 cost_usd=0.0,
@@ -590,7 +613,7 @@ class RAGService:
                 escalation_recommended=fallback_data.get(
                     "escalation_recommended", True
                 ),
-                tools_called=[],
+                tools_called=routed_tools,
                 pending_action=None,
             )
 

@@ -4,7 +4,7 @@ import logging
 from typing import Any, Dict, List
 from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel
-from sqlalchemy import desc, func, select
+from sqlalchemy import case, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import require_role
@@ -53,36 +53,27 @@ async def _build_usage_summary(limit: int, db: AsyncSession) -> AIUsageSummaryRe
     )
     logs = result.scalars().all()
 
-    total_res = await db.execute(select(func.count(AIUsageLog.id)))
-    total_count = int(total_res.scalar() or 0)
-
-    success_res = await db.execute(
-        select(func.count(AIUsageLog.id)).where(AIUsageLog.status == "success")
+    agg_res = await db.execute(
+        select(
+            func.count(AIUsageLog.id),
+            func.sum(case((AIUsageLog.status == "success", 1), else_=0)),
+            func.sum(case((AIUsageLog.status == "fallback", 1), else_=0)),
+            func.sum(case((AIUsageLog.status == "refused", 1), else_=0)),
+            func.sum(AIUsageLog.cost_usd),
+            func.avg(AIUsageLog.latency_ms),
+            func.sum(AIUsageLog.input_tokens),
+            func.sum(AIUsageLog.output_tokens),
+        )
     )
-    success_count = int(success_res.scalar() or 0)
-
-    fallback_res = await db.execute(
-        select(func.count(AIUsageLog.id)).where(AIUsageLog.status == "fallback")
-    )
-    fallback_count = int(fallback_res.scalar() or 0)
-
-    refused_res = await db.execute(
-        select(func.count(AIUsageLog.id)).where(AIUsageLog.status == "refused")
-    )
-    refused_count = int(refused_res.scalar() or 0)
-
-    cost_res = await db.execute(select(func.sum(AIUsageLog.cost_usd)))
-    total_cost = round(float(cost_res.scalar() or 0.0), 6)
-
-    latency_res = await db.execute(select(func.avg(AIUsageLog.latency_ms)))
-    avg_latency = round(float(latency_res.scalar() or 0.0), 2)
-
-    in_tokens_res = await db.execute(select(func.sum(AIUsageLog.input_tokens)))
-    total_in = int(in_tokens_res.scalar() or 0)
-
-    out_tokens_res = await db.execute(select(func.sum(AIUsageLog.output_tokens)))
-    total_out = int(out_tokens_res.scalar() or 0)
-
+    agg_row = agg_res.one()
+    total_count = int(agg_row[0] or 0)
+    success_count = int(agg_row[1] or 0)
+    fallback_count = int(agg_row[2] or 0)
+    refused_count = int(agg_row[3] or 0)
+    total_cost = round(float(agg_row[4] or 0.0), 6)
+    avg_latency = round(float(agg_row[5] or 0.0), 2)
+    total_in = int(agg_row[6] or 0)
+    total_out = int(agg_row[7] or 0)
     total_tok = total_in + total_out
 
     # Group by model_name for breakdown chart

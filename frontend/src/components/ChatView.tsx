@@ -36,7 +36,8 @@ import {
   streamChatMessage,
   confirmChatAction,
   getKnowledgeArticle, 
-  getWorkspaces 
+  getWorkspaces,
+  getCachedWorkspaces
 } from '../services/api';
 import { ApiError } from '../services/api/client';
 
@@ -61,7 +62,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   setCurrentWorkspaceId,
   demoState,
 }) => {
-  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [workspaces, setWorkspaces] = useState<Workspace[]>(() => getCachedWorkspaces());
   const [chatInput, setChatInput] = useState('');
   const [isBotTyping, setIsBotTyping] = useState(false);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
@@ -93,6 +94,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
     }
     loadWs();
   }, []);
+
+  useEffect(() => {
+    setChatInput('');
+  }, [currentWorkspaceId]);
 
   const currentWorkspace = workspaces.find((w) => w.id === currentWorkspaceId) || workspaces[0];
 

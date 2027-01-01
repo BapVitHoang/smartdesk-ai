@@ -105,6 +105,7 @@ interface TicketFilters {
   category?: string;
   priority?: string;
   search?: string;
+  page?: number;
   skip?: number;
   limit?: number;
   sort_by?: string;
@@ -404,7 +405,11 @@ export async function getTicketsWithCount(
         'Không thể kết nối Backend để tải danh sách ticket. Đang sử dụng dữ liệu dự phòng.',
         'warning'
       );
-      return applyTicketFilters(localFallbackTickets, filters);
+      const filtered = applyTicketFilters(localFallbackTickets, filters);
+      return {
+        tickets: filtered,
+        totalCount: filtered.length,
+      };
     }
 
     toastFn(

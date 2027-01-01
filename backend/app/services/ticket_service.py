@@ -55,6 +55,30 @@ class TicketService:
 
         return tags[:5]
 
+    def _build_deterministic_draft_reply(
+        self,
+        customer_name: str,
+        category: str,
+        priority: str,
+        subject: str,
+    ) -> str:
+        """Builds a localized Vietnamese deterministic fallback draft without calling the LLM."""
+        sla_hours = self.calculate_sla_hours(priority)
+        ws_name = "SmartDesk Cloud Support"
+        persona_name = "SmartDesk Support Specialist"
+        return (
+            f"Kính gửi {customer_name},\n\n"
+            f"Cảm ơn quý khách đã liên hệ với {ws_name}. Chúng tôi đã tiếp nhận yêu cầu liên quan đến \"{subject}\" "
+            f"và phân loại yêu cầu vào danh mục [{category}] với mức độ ưu tiên [{priority}].\n\n"
+            f"Chính sách hỗ trợ cho danh mục {category}:\n"
+            f"1. Đội ngũ chuyên trách đang tiến hành rà soát chi tiết yêu cầu của quý khách.\n"
+            f"2. Nếu có thêm ảnh chụp màn hình, mã lỗi hoặc chứng từ giao dịch, quý khách vui lòng phản hồi trực tiếp vào phiếu này.\n"
+            f"3. Quý khách sẽ nhận được phản hồi từ chuyên viên trong khung cam kết SLA {sla_hours} giờ.\n\n"
+            f"Rất cảm ơn sự kiên nhẫn của quý khách.\n\n"
+            f"Trân trọng,\n"
+            f"{persona_name} - {ws_name}"
+        )
+
     async def generate_draft_reply(
         self,
         customer_name: str,
@@ -84,21 +108,11 @@ class TicketService:
         except Exception as exc:
             logger.warning(f"TicketCopilot draft generation encountered error: {exc}")
 
-        # Deterministic template fallback in Vietnamese (AGENTS.md & PLAN.md)
-        sla_hours = self.calculate_sla_hours(priority)
-        ws_name = "SmartDesk Cloud Support"
-        persona_name = "SmartDesk Support Specialist"
-        return (
-            f"Kính gửi {customer_name},\n\n"
-            f"Cảm ơn quý khách đã liên hệ với {ws_name}. Chúng tôi đã tiếp nhận yêu cầu liên quan đến \"{subject}\" "
-            f"và phân loại yêu cầu vào danh mục [{category}] với mức độ ưu tiên [{priority}].\n\n"
-            f"Chính sách hỗ trợ cho danh mục {category}:\n"
-            f"1. Đội ngũ chuyên trách đang tiến hành rà soát chi tiết yêu cầu của quý khách.\n"
-            f"2. Nếu có thêm ảnh chụp màn hình, mã lỗi hoặc chứng từ giao dịch, quý khách vui lòng phản hồi trực tiếp vào phiếu này.\n"
-            f"3. Quý khách sẽ nhận được phản hồi từ chuyên viên trong khung cam kết SLA {sla_hours} giờ.\n\n"
-            f"Rất cảm ơn sự kiên nhẫn của quý khách.\n\n"
-            f"Trân trọng,\n"
-            f"{persona_name} - {ws_name}"
+        return self._build_deterministic_draft_reply(
+            customer_name=customer_name,
+            category=category,
+            priority=priority,
+            subject=subject,
         )
 
     async def _next_ticket_code(self, db: AsyncSession) -> str:
@@ -147,14 +161,11 @@ class TicketService:
                 subject=ticket_in.subject,
                 description=ticket_in.description
             )
-            ai_draft = copilot_output.ai_draft_reply if copilot_output and copilot_output.ai_draft_reply else await self.generate_draft_reply(
+            ai_draft = copilot_output.ai_draft_reply if copilot_output and copilot_output.ai_draft_reply else self._build_deterministic_draft_reply(
                 customer_name=ticket_in.customer_name,
                 category=ticket_in.category,
                 priority=ticket_in.priority.value,
                 subject=ticket_in.subject,
-                description=ticket_in.description,
-                workspace_id=ws_id,
-                db=db
             )
         except Exception as e:
             logger.warning(f"Error in ticket copilot triage, falling back to rule-based tags and draft: {e}")
@@ -164,14 +175,11 @@ class TicketService:
                 subject=ticket_in.subject,
                 description=ticket_in.description
             )
-            ai_draft = await self.generate_draft_reply(
+            ai_draft = self._build_deterministic_draft_reply(
                 customer_name=ticket_in.customer_name,
                 category=ticket_in.category,
                 priority=ticket_in.priority.value,
                 subject=ticket_in.subject,
-                description=ticket_in.description,
-                workspace_id=ws_id,
-                db=db
             )
 
         # 2. Allocate ticket_code right before insert and retry on concurrent UNIQUE collisions

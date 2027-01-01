@@ -199,9 +199,9 @@ class EmbeddingService:
 
                 )
                 if hasattr(result, "embedding") and result.embedding:
-                    return list(result.embedding.values or [])[:768]
+                    return list(result.embedding.values or [])
                 if hasattr(result, "embeddings") and result.embeddings:
-                    return list(result.embeddings[0].values or [])[:768]
+                    return list(result.embeddings[0].values or [])
                 return []
             emb = await asyncio.to_thread(_sync_call)
             return emb if emb else self.generate_pseudo_embedding(text)
@@ -214,7 +214,7 @@ class EmbeddingService:
                     task_type="retrieval_document",
                     output_dimensionality=settings.EMBEDDING_DIMENSIONS,
                 )
-                return list(result.get("embedding", []))[:768]
+                return list(result.get("embedding", []))
             emb = await asyncio.to_thread(_sync_call)
             return emb if emb else self.generate_pseudo_embedding(text)
 

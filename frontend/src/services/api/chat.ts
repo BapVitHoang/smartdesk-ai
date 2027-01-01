@@ -79,7 +79,7 @@ export async function sendChatMessage(
           workspace_id: workspaceId || 1,
         }),
       },
-      8000
+      20000
     );
 
     if (!res.ok) {
@@ -319,7 +319,7 @@ export async function confirmChatAction(
           confirmed,
         }),
       },
-      8000
+      20000
     );
 
     if (!res.ok) {

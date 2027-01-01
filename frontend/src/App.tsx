@@ -17,8 +17,30 @@ import {
   User,
 } from './types';
 import { INITIAL_TICKETS, INITIAL_CHAT_MESSAGES } from './data';
-import { registerApiToastHandler, getTickets, getCurrentUser } from './services/api';
+import {
+  registerApiToastHandler,
+  getTickets,
+  getCurrentUser,
+  getCachedWorkspaces,
+} from './services/api';
 import { CheckCircle2, AlertCircle, Info, X, Loader2, Inbox } from 'lucide-react';
+
+function buildWelcomeMessages(workspaceId: number): ChatMessage[] {
+  if (workspaceId === 1) {
+    return INITIAL_CHAT_MESSAGES;
+  }
+  const ws = getCachedWorkspaces().find((w) => w.id === workspaceId);
+  const botName = ws?.persona_name || 'Trợ lý AI';
+  const wsName = ws?.name || `Không gian #${workspaceId}`;
+  return [
+    {
+      id: `welcome-ws-${workspaceId}`,
+      sender: 'bot',
+      text: `Xin chào! Tôi là ${botName} của ${wsName}. Tôi có thể tra cứu tài liệu tri thức riêng của không gian này và hỗ trợ gửi yêu cầu khi cần. Bạn cần hỗ trợ gì hôm nay?`,
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    },
+  ];
+}
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabType>('chat');
@@ -26,10 +48,37 @@ export default function App() {
   const [tickets, setTickets] = useState<Ticket[]>(INITIAL_TICKETS);
   const [selectedTicket, setSelectedTicket] = useState<Ticket | null>(INITIAL_TICKETS[0]);
   const [demoState, setDemoState] = useState<UIState>('success');
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>(INITIAL_CHAT_MESSAGES);
+  const [chatMessagesByWorkspace, setChatMessagesByWorkspace] = useState<Record<number, ChatMessage[]>>({
+    1: INITIAL_CHAT_MESSAGES,
+  });
   const [prefillTicketData, setPrefillTicketData] = useState<Partial<TicketFormData> | undefined>(undefined);
   const [toast, setToast] = useState<Toast | null>(null);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+
+  const activeChatMessages =
+    chatMessagesByWorkspace[currentWorkspaceId] ?? buildWelcomeMessages(currentWorkspaceId);
+
+  const handleSetChatMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>> = (action) => {
+    setChatMessagesByWorkspace((prev) => {
+      const currentList = prev[currentWorkspaceId] ?? buildWelcomeMessages(currentWorkspaceId);
+      const nextList = typeof action === 'function' ? action(currentList) : action;
+      return {
+        ...prev,
+        [currentWorkspaceId]: nextList,
+      };
+    });
+  };
+
+  const handleWorkspaceChange = (nextWorkspaceId: number) => {
+    setCurrentWorkspaceId(nextWorkspaceId);
+    setPrefillTicketData((prev) => {
+      if (!prev) return prev;
+      if (prev.workspace_id !== undefined && prev.workspace_id !== nextWorkspaceId) {
+        return undefined;
+      }
+      return prev;
+    });
+  };
 
   const showToast = (message: string, type: ToastType = 'success') => {
     const newToast: Toast = {
@@ -199,13 +248,13 @@ export default function App() {
       <main className="flex-1 overflow-hidden flex flex-col bg-slate-200">
         {activeTab === 'chat' && (
           <ChatView
-            chatMessages={chatMessages}
-            setChatMessages={setChatMessages}
+            chatMessages={activeChatMessages}
+            setChatMessages={handleSetChatMessages}
             setActiveTab={setActiveTab}
             onEscalateToTicket={handleEscalateToTicket}
             onToast={showToast}
             currentWorkspaceId={currentWorkspaceId}
-            setCurrentWorkspaceId={setCurrentWorkspaceId}
+            setCurrentWorkspaceId={handleWorkspaceChange}
             demoState={demoState}
           />
         )}
@@ -239,7 +288,7 @@ export default function App() {
         {activeTab === 'knowledge' && currentUser?.role === 'admin' && (
           <KnowledgeManagerView
             currentWorkspaceId={currentWorkspaceId}
-            setCurrentWorkspaceId={setCurrentWorkspaceId}
+            setCurrentWorkspaceId={handleWorkspaceChange}
             demoState={demoState}
             onToast={showToast}
           />
