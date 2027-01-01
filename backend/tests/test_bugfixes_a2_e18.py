@@ -236,3 +236,48 @@ async def test_ticket_patch_status_and_draft_persist(client: AsyncClient):
     assert len(matched) == 1
     assert matched[0]["status"] == "resolved"
     assert matched[0]["ai_draft_reply"] == edited_reply
+
+
+@pytest.mark.asyncio
+async def test_workspace_out_of_range_int32_ids_return_404(client: AsyncClient):
+    """Oversized workspace IDs outside PostgreSQL INT4 bounds return HTTP 404 instead of 500."""
+    oversized_ws_id = 1798646119201
+
+    get_resp = await client.get(f"/api/v1/workspaces/{oversized_ws_id}")
+    assert get_resp.status_code == 404
+
+    put_resp = await client.put(
+        f"/api/v1/workspaces/{oversized_ws_id}",
+        json={"name": "Workspace Out Of Range"},
+    )
+    assert put_resp.status_code == 404
+
+    list_docs_resp = await client.get(f"/api/v1/workspaces/{oversized_ws_id}/documents")
+    assert list_docs_resp.status_code == 404
+
+    upload_resp = await client.post(
+        f"/api/v1/workspaces/{oversized_ws_id}/documents/upload",
+        files={"file": ("probe.txt", io.BytesIO(b"test content"), "text/plain")},
+    )
+    assert upload_resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_document_out_of_range_int32_ids_return_404(client: AsyncClient):
+    """Oversized document IDs outside PostgreSQL INT4 bounds return HTTP 404 instead of 500."""
+    oversized_doc_id = 1798646146322
+
+    chunks_resp = await client.get(f"/api/v1/documents/{oversized_doc_id}/chunks")
+    assert chunks_resp.status_code == 404
+
+    verify_resp = await client.post(f"/api/v1/documents/{oversized_doc_id}/verify")
+    assert verify_resp.status_code == 404
+
+    report_resp = await client.get(f"/api/v1/documents/{oversized_doc_id}/verification-report")
+    assert report_resp.status_code == 404
+
+    publish_resp = await client.post(f"/api/v1/documents/{oversized_doc_id}/publish")
+    assert publish_resp.status_code == 404
+
+    delete_resp = await client.delete(f"/api/v1/documents/{oversized_doc_id}")
+    assert delete_resp.status_code == 404

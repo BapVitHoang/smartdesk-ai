@@ -21,6 +21,17 @@ from app.schemas.workspace import (
 logger = logging.getLogger("smartdesk.api.workspaces")
 router = APIRouter()
 
+MAX_INT32 = 2_147_483_647
+
+
+def _ensure_valid_int32_id(val: int, label: str = "Workspace") -> None:
+    """Reject IDs outside PostgreSQL INT4 bounds with HTTP 404 instead of DB overflow 500."""
+    if val < 1 or val > MAX_INT32:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Không tìm thấy {label} với ID {val}."
+        )
+
 
 @router.get("", response_model=List[WorkspaceResponse], summary="List all workspaces")
 async def list_workspaces(
@@ -96,6 +107,7 @@ async def get_workspace(
     id: int, db: AsyncSession = Depends(get_db)
 ) -> WorkspaceResponse:
     """Get workspace details by ID."""
+    _ensure_valid_int32_id(id)
     result = await db.execute(select(Workspace).where(Workspace.id == id))
     ws = result.scalar_one_or_none()
     if not ws:
@@ -114,6 +126,7 @@ async def update_workspace(
     db: AsyncSession = Depends(get_db),
 ) -> WorkspaceResponse:
     """Update persona, tone of voice, or business rules of a workspace."""
+    _ensure_valid_int32_id(id)
     result = await db.execute(select(Workspace).where(Workspace.id == id))
     ws = result.scalar_one_or_none()
     if not ws:
@@ -158,6 +171,7 @@ async def delete_workspace(
     db: AsyncSession = Depends(get_db),
 ) -> None:
     """Deletes a workspace by ID. Blocks deletion of default workspace (ID=1)."""
+    _ensure_valid_int32_id(id)
     if id == 1:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

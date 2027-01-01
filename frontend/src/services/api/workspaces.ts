@@ -17,6 +17,7 @@ import {
 
 const WORKSPACES_STORAGE_KEY = 'smartdesk_fallback_workspaces_v1';
 const REQUEST_TIMEOUT_MS = 20000;
+const RECONCILE_TIMEOUT_MS = 12000;
 
 function generateLocalId(): number {
   return Math.floor(100000 + Math.random() * 899999);
@@ -165,6 +166,30 @@ export async function createWorkspace(
   } catch (error: any) {
     if (error instanceof ApiError || !isNetworkError(error)) {
       throw error;
+    }
+    if (error?.name === 'AbortError' && cleanSlug) {
+      try {
+        const reconcileRes = await fetchWithTimeout(
+          `${API_BASE_URL}/workspaces`,
+          { method: 'GET' },
+          RECONCILE_TIMEOUT_MS
+        );
+        if (reconcileRes.ok) {
+          const serverWorkspaces: Workspace[] = await reconcileRes.json();
+          if (Array.isArray(serverWorkspaces)) {
+            const matched = serverWorkspaces.find(
+              (ws) => (ws.slug || '').trim().toLowerCase() === cleanSlug
+            );
+            if (matched) {
+              localFallbackWorkspaces = serverWorkspaces;
+              saveFallbackWorkspaces(localFallbackWorkspaces);
+              return matched;
+            }
+          }
+        }
+      } catch {
+        // Ignore reconciliation errors and proceed to offline fallback
+      }
     }
     if (!cleanSlug || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(cleanSlug)) {
       const msg = 'Mã slug không hợp lệ. Chỉ dùng chữ thường, số và dấu gạch ngang.';
