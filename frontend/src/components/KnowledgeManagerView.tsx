@@ -100,6 +100,11 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
   const [newWsError, setNewWsError] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const activeWorkspaceIdRef = useRef<number | null>(null);
+  const docsAbortControllerRef = useRef<AbortController | null>(null);
+  const docsRequestSeqRef = useRef<number>(0);
+
+  activeWorkspaceIdRef.current = selectedWorkspace?.id ?? null;
 
   // 1. Initial Load of Workspaces
   useEffect(() => {
@@ -122,9 +127,16 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
 
   // 2. Load Documents when currentWorkspaceId changes
   useEffect(() => {
-    if (!selectedWorkspace) return;
+    const wsId = selectedWorkspace?.id;
+    if (!wsId) return;
+    let cancelled = false;
+    setDocuments([]);
     setUploadError(null);
-    loadDocs(selectedWorkspace.id);
+    loadDocs(wsId, () => cancelled);
+    return () => {
+      cancelled = true;
+      docsAbortControllerRef.current?.abort();
+    };
   }, [selectedWorkspace?.id]);
 
   // 3. Close modals with Escape key
@@ -141,16 +153,38 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [newWorkspaceModalOpen, chunkModalOpen, verificationModalOpen]);
 
-  async function loadDocs(wsId: number) {
-    const docs = await getDocuments(wsId, onToast);
-    setDocuments(docs);
+  async function loadDocs(wsId: number, isCancelled?: () => boolean) {
+    docsAbortControllerRef.current?.abort();
+    const controller = new AbortController();
+    docsAbortControllerRef.current = controller;
+    const requestId = ++docsRequestSeqRef.current;
+
+    try {
+      const docs = await getDocuments(wsId, onToast, controller.signal);
+      if (
+        isCancelled?.() ||
+        controller.signal.aborted ||
+        requestId !== docsRequestSeqRef.current ||
+        activeWorkspaceIdRef.current !== wsId
+      ) {
+        return;
+      }
+      setDocuments(docs.filter((doc) => doc.workspace_id === undefined || doc.workspace_id === wsId));
+    } catch (err: any) {
+      if (controller.signal.aborted || err?.name === 'AbortError' || isCancelled?.()) {
+        return;
+      }
+    }
   }
 
   function handleSelectWorkspace(wsId: number) {
     const found = workspaces.find((w) => w.id === wsId);
     if (found) {
+      docsAbortControllerRef.current?.abort();
+      activeWorkspaceIdRef.current = found.id;
       setSelectedWorkspace(found);
       setCurrentWorkspaceId(found.id);
+      setDocuments([]);
       setPersonaName(found.persona_name);
       setToneOfVoice(found.tone_of_voice);
       setBusinessRules(found.business_rules);
@@ -183,18 +217,23 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
 
   async function processFileUpload(file: File) {
     if (!selectedWorkspace) return;
+    const targetWorkspaceId = selectedWorkspace.id;
 
     setUploadError(null);
     setIsUploading(true);
     onToast(`Đang tải lên và chia nhỏ tài liệu ${file.name}...`, 'info');
     try {
-      const newDoc = await uploadDocument(selectedWorkspace.id, file, onToast);
-      setDocuments((prev) => [newDoc, ...prev.filter((d) => d.id !== newDoc.id)]);
-      setUploadError(null);
+      const newDoc = await uploadDocument(targetWorkspaceId, file, onToast);
+      if (activeWorkspaceIdRef.current === targetWorkspaceId) {
+        setDocuments((prev) => [newDoc, ...prev.filter((d) => d.id !== newDoc.id)]);
+        setUploadError(null);
+      }
       onToast(`Tải lên thành công! Đã tạo ${newDoc.chunk_count} đoạn kiến thức.`, 'success');
     } catch (err: any) {
       const errMsg = err?.detail || err?.message || 'Không thể tải tệp lên.';
-      setUploadError(errMsg);
+      if (activeWorkspaceIdRef.current === targetWorkspaceId) {
+        setUploadError(errMsg);
+      }
       onToast(`Lỗi tải lên: ${errMsg}`, 'error');
     } finally {
       setIsUploading(false);
@@ -248,6 +287,7 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
   }
 
   async function handleVerify(doc: DocumentItem) {
+    const targetWorkspaceId = doc.workspace_id;
     setIsVerifyingId(doc.id);
     onToast(
       `Đang khởi chạy sát hạch AI 3 bước cho ${doc.filename}... Vui lòng đợi trong giây lát.`,
@@ -261,8 +301,10 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
         status: report.status === 'failed' ? 'failed' : 'verified',
       });
       setVerificationModalOpen(true);
-      // Reload documents to update status
-      if (selectedWorkspace) loadDocs(selectedWorkspace.id);
+      // Reload documents to update status only if user is still viewing the same workspace
+      if (activeWorkspaceIdRef.current === targetWorkspaceId) {
+        loadDocs(targetWorkspaceId);
+      }
     } catch (err: any) {
       onToast(`Lỗi trong quá trình sát hạch: ${err?.detail || err?.message}`, 'error');
     } finally {
@@ -283,12 +325,15 @@ export const KnowledgeManagerView: React.FC<KnowledgeManagerViewProps> = ({
 
   async function handlePublish() {
     if (!activeDoc) return;
+    const targetWorkspaceId = activeDoc.workspace_id;
     setIsPublishing(true);
     try {
       await publishDocument(activeDoc.id, onToast);
       onToast(`Tài liệu '${activeDoc.filename}' đã được xuất bản và kích hoạt vào Chatbot RAG!`, 'success');
       setActiveDoc({ ...activeDoc, status: 'published' });
-      if (selectedWorkspace) loadDocs(selectedWorkspace.id);
+      if (activeWorkspaceIdRef.current === targetWorkspaceId) {
+        loadDocs(targetWorkspaceId);
+      }
       setVerificationModalOpen(false);
     } catch (err: any) {
       onToast(`Lỗi khi xuất bản: ${err?.detail || err?.message}`, 'error');

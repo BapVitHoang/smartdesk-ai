@@ -119,22 +119,33 @@ export async function fetchWithTimeout(
   timeoutMs = 5000
 ): Promise<Response> {
   const controller = new AbortController();
+  const externalSignal = options.signal;
+  const handleExternalAbort = () => controller.abort();
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', handleExternalAbort, { once: true });
+    }
+  }
+
   const timer = setTimeout(() => controller.abort(), timeoutMs);
-  
+
   // Merge auth headers if available
   const existingHeaders = (options.headers || {}) as Record<string, string>;
   const mergedHeaders = getAuthHeaders(existingHeaders);
 
   try {
-    const res = await fetch(url, {
+    return await fetch(url, {
       ...options,
       headers: mergedHeaders,
       signal: controller.signal,
     });
+  } finally {
     clearTimeout(timer);
-    return res;
-  } catch (err) {
-    clearTimeout(timer);
-    throw err;
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', handleExternalAbort);
+    }
   }
 }

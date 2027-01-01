@@ -678,7 +678,8 @@ export async function getKnowledgeArticle(
  */
 export async function getDocuments(
   workspaceId: number,
-  onToast?: ToastNotifier
+  onToast?: ToastNotifier,
+  signal?: AbortSignal
 ): Promise<DocumentItem[]> {
   if (isMockEnabled()) {
     return localFallbackDocuments.filter((d) => d.workspace_id === workspaceId);
@@ -686,7 +687,7 @@ export async function getDocuments(
   try {
     const res = await fetchWithTimeout(
       `${API_BASE_URL}/workspaces/${workspaceId}/documents`,
-      { method: 'GET' },
+      { method: 'GET', signal },
       REQUEST_TIMEOUT_MS
     );
     if (!res.ok) {
@@ -698,7 +699,10 @@ export async function getDocuments(
     localFallbackDocuments = [...data, ...otherDocs];
     saveFallbackDocuments(localFallbackDocuments);
     return data;
-  } catch {
+  } catch (error: any) {
+    if (signal?.aborted) {
+      throw error;
+    }
     const toastFn = onToast || notifyFallback;
     toastFn('Chế độ ngoại tuyến: Nạp danh sách tài liệu từ bộ nhớ đệm.', 'info');
     return localFallbackDocuments.filter((d) => d.workspace_id === workspaceId);
