@@ -1,8 +1,11 @@
 """Document ingestion, chunking inspection, verification, and publication endpoints."""
 
-from typing import List
+from typing import List, Optional
+import gzip
+import io
 import logging
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, status
+from pathlib import Path
+from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile, File, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -23,7 +26,7 @@ from app.schemas.verification import (
     VerificationReportResponse,
     VerificationItemResponse,
 )
-from app.services.document_service import document_service
+from app.services.document_service import MAX_FILE_SIZE, document_service
 from app.services.verification_service import verification_service
 
 logger = logging.getLogger("smartdesk.api.documents")
@@ -41,6 +44,27 @@ def _ensure_valid_int32_id(val: int, label: str) -> None:
         )
 
 
+def _gunzip_bounded(data: bytes, max_bytes: int) -> bytes:
+    """Safely decompress gzip bytes while enforcing an upper bound to stop gzip bombs."""
+    chunks: List[bytes] = []
+    total = 0
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(data), mode="rb") as gz:
+            while True:
+                piece = gz.read(65536)
+                if not piece:
+                    break
+                total += len(piece)
+                if total > max_bytes:
+                    raise ValueError("Dung lượng tệp vượt quá giới hạn cho phép (Tối đa 10MB).")
+                chunks.append(piece)
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError("Không thể giải nén tệp tải lên.") from exc
+    return b"".join(chunks)
+
+
 # ---------------------------------------------------------
 # Workspace-scoped Document Management
 # ---------------------------------------------------------
@@ -55,6 +79,8 @@ def _ensure_valid_int32_id(val: int, label: str) -> None:
 async def upload_document(
     workspace_id: int,
     file: UploadFile = File(...),
+    content_encoding: Optional[str] = Form(default=None),
+    original_size: Optional[int] = Form(default=None),
     _admin: User = Depends(require_role("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> DocumentResponse:
@@ -70,11 +96,32 @@ async def upload_document(
     try:
         content_bytes = await file.read()
         filename = file.filename or "uploaded_document.txt"
+        encoding_mode = (content_encoding or "").strip().lower()
+        reported_file_size: Optional[int] = None
+
+        if not encoding_mode:
+            reported_file_size = None
+        elif encoding_mode == "gzip":
+            content_bytes = _gunzip_bounded(content_bytes, MAX_FILE_SIZE)
+            reported_file_size = len(content_bytes)
+        elif encoding_mode in {"text_prefix", "text_prefix_gzip"}:
+            ext = Path(filename).suffix.lower()
+            if ext not in {".txt", ".md"}:
+                raise ValueError("Chế độ tải lên prefix chỉ hỗ trợ tệp .txt hoặc .md.")
+            if original_size is None or original_size < 1 or original_size > MAX_FILE_SIZE:
+                raise ValueError("Dung lượng tệp vượt quá giới hạn cho phép (Tối đa 10MB).")
+            if encoding_mode == "text_prefix_gzip":
+                content_bytes = _gunzip_bounded(content_bytes, MAX_FILE_SIZE)
+            reported_file_size = original_size
+        else:
+            raise ValueError(f"Chế độ mã hóa tải lên không được hỗ trợ: {encoding_mode}")
+
         doc = await document_service.process_and_store_document(
             file_bytes=content_bytes,
             filename=filename,
             workspace_id=workspace_id,
             session=db,
+            reported_file_size=reported_file_size,
         )
         return DocumentResponse.model_validate(doc)
     except ValueError as ve:

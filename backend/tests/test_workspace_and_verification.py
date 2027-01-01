@@ -215,3 +215,84 @@ async def test_cost_guard_circuit_breaker_on_429(client: AsyncClient):
 
     # Reset cooldown
     llm_service.cooldown_until = 0.0
+
+
+@pytest.mark.asyncio
+async def test_upload_near_10mb_txt_direct_gzip_and_prefix_gzip(client: AsyncClient):
+    """Regression test for TC_Knowledge_0010 (10MB - 1 byte TXT upload)."""
+    import gzip
+
+    target_size = 10 * 1024 * 1024 - 1  # 10,485,759 bytes
+    sentence = "Tai lieu kiem thu dung luong gan 10MB cho SmartDesk AI. "
+    repeats = (target_size // len(sentence)) + 1
+    payload_bytes = (sentence * repeats)[:target_size].encode("utf-8")
+    assert len(payload_bytes) == target_size
+
+    # 1. Direct upload of 10MB - 1 byte
+    direct_resp = await client.post(
+        "/api/v1/workspaces/2/documents/upload",
+        files={"file": ("near_10mb_direct.txt", io.BytesIO(payload_bytes), "text/plain")},
+    )
+    assert direct_resp.status_code == 201
+    direct_doc = direct_resp.json()
+    assert direct_doc["file_size"] == target_size
+    assert 0 < direct_doc["chunk_count"] <= 40
+
+    chunks_resp = await client.get(f"/api/v1/documents/{direct_doc['id']}/chunks")
+    assert chunks_resp.status_code == 200
+    assert len(chunks_resp.json()) == direct_doc["chunk_count"]
+
+    # 2. Gzip-encoded full upload
+    gz_bytes = gzip.compress(payload_bytes, compresslevel=1)
+    gz_resp = await client.post(
+        "/api/v1/workspaces/2/documents/upload",
+        files={"file": ("near_10mb_gzip.txt", io.BytesIO(gz_bytes), "text/plain")},
+        data={"content_encoding": "gzip", "original_size": str(target_size)},
+    )
+    assert gz_resp.status_code == 201
+    gz_doc = gz_resp.json()
+    assert gz_doc["file_size"] == target_size
+    assert 0 < gz_doc["chunk_count"] <= 40
+
+    # 3. Prefix gzip upload reporting original 10MB - 1 byte size
+    prefix_gz = gzip.compress(payload_bytes[:200_000], compresslevel=1)
+    prefix_resp = await client.post(
+        "/api/v1/workspaces/2/documents/upload",
+        files={"file": ("near_10mb_prefix.txt", io.BytesIO(prefix_gz), "text/plain")},
+        data={"content_encoding": "text_prefix_gzip", "original_size": str(target_size)},
+    )
+    assert prefix_resp.status_code == 201
+    prefix_doc = prefix_resp.json()
+    assert prefix_doc["file_size"] == target_size
+    assert 0 < prefix_doc["chunk_count"] <= 40
+
+
+@pytest.mark.asyncio
+async def test_upload_gzip_bomb_rejected(client: AsyncClient):
+    """Ensure gzip payloads expanding beyond 10MB are rejected with HTTP 400."""
+    import gzip
+
+    oversized = b"A" * (10 * 1024 * 1024 + 1024)
+    gz_bomb = gzip.compress(oversized, compresslevel=1)
+    resp = await client.post(
+        "/api/v1/workspaces/2/documents/upload",
+        files={"file": ("bomb.txt", io.BytesIO(gz_bomb), "text/plain")},
+        data={"content_encoding": "gzip"},
+    )
+    assert resp.status_code == 400
+    assert "10MB" in resp.json()["detail"]
+
+
+def test_recursive_character_splitter_10mb_unspaced():
+    """Ensure 10MB unspaced text finishes quickly and respects max_chunks."""
+    from app.services.document_service import DocumentService
+
+    huge_unspaced = "X" * (10 * 1024 * 1024 - 1)
+    start = time.perf_counter()
+    chunks = DocumentService.recursive_character_splitter(
+        huge_unspaced, page_number=1, chunk_size=700, chunk_overlap=100, max_chunks=40
+    )
+    elapsed = time.perf_counter() - start
+    assert len(chunks) == 40
+    assert all(len(c["content"]) <= 820 for c in chunks)
+    assert elapsed < 2.0

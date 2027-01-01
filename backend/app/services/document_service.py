@@ -91,58 +91,90 @@ class DocumentService:
         text: str,
         page_number: int = 1,
         chunk_size: Optional[int] = None,
-        chunk_overlap: Optional[int] = None
+        chunk_overlap: Optional[int] = None,
+        max_chunks: Optional[int] = None,
     ) -> List[Dict[str, Any]]:
         """
-        Hierarchically splits text using recursive delimiters [\\n\\n, \\n, . , , , space].
+        Hierarchically splits text using recursive delimiters [\\n\\n, \\n, . , , , space]
+        with an iterative character-slice fallback and optional early cap.
         """
         if not text:
+            return []
+        if max_chunks is not None and max_chunks <= 0:
             return []
 
         eff_chunk_size = chunk_size if chunk_size is not None else getattr(settings, "CHUNK_SIZE", 700)
         eff_chunk_overlap = chunk_overlap if chunk_overlap is not None else getattr(settings, "CHUNK_OVERLAP", 100)
+        if eff_chunk_size <= 0:
+            eff_chunk_size = 700
 
         separators = ["\n\n", "\n", ". ", ", ", " "]
+        # Bound scanned text when max_chunks is set so 10MB files finish in milliseconds
+        work_text = text.strip()
+        if not work_text:
+            return []
+        if max_chunks is not None:
+            scan_limit = max(eff_chunk_size * 4, max_chunks * eff_chunk_size * 6)
+            if len(work_text) > scan_limit:
+                work_text = work_text[:scan_limit]
 
-        def _split_text(content: str, seps: List[str]) -> List[str]:
-            if len(content) <= eff_chunk_size or not seps:
-                return [content] if content.strip() else []
+        pieces: List[str] = []
+        stack: List[Tuple[str, int]] = [(work_text, 0)]
+        piece_limit = (max_chunks * 40) if max_chunks is not None else None
+        while stack:
+            if piece_limit is not None and len(pieces) >= piece_limit:
+                break
+            content, sep_idx = stack.pop()
+            if len(content) <= eff_chunk_size:
+                if content.strip():
+                    pieces.append(content.strip())
+                continue
+            if sep_idx >= len(separators):
+                for start in range(0, len(content), eff_chunk_size):
+                    slice_str = content[start:start + eff_chunk_size].strip()
+                    if slice_str:
+                        pieces.append(slice_str)
+                        if piece_limit is not None and len(pieces) >= piece_limit:
+                            break
+                continue
 
-            sep = seps[0]
-            remaining_seps = seps[1:]
+            sep = separators[sep_idx]
             splits = content.split(sep)
-
-            pieces: List[str] = []
-            for s in splits:
-                s_strip = s.strip()
+            if len(splits) == 1:
+                stack.append((content, sep_idx + 1))
+                continue
+            # Push in reverse so stack pops in original document order
+            for i in range(len(splits) - 1, -1, -1):
+                s_strip = splits[i].strip()
                 if not s_strip:
                     continue
                 if len(s_strip) > eff_chunk_size:
-                    pieces.extend(_split_text(s_strip, remaining_seps))
+                    stack.append((s_strip, sep_idx + 1))
                 else:
-                    pieces.append(s_strip)
-            return pieces
+                    stack.append((s_strip, len(separators)))
 
-        raw_pieces = _split_text(text, separators)
-        if not raw_pieces:
+        if not pieces:
             return []
 
         chunks: List[str] = []
         current_chunk = ""
 
-        for piece in raw_pieces:
+        for piece in pieces:
             if not current_chunk:
                 current_chunk = piece
             elif len(current_chunk) + len(piece) + 1 <= eff_chunk_size:
                 current_chunk += " " + piece
             else:
                 chunks.append(current_chunk)
+                if max_chunks is not None and len(chunks) >= max_chunks:
+                    current_chunk = ""
+                    break
                 # Keep overlap from the end of current_chunk
                 overlap_len = min(len(current_chunk), eff_chunk_overlap)
                 overlap_text = current_chunk[-overlap_len:].strip()
                 current_chunk = (overlap_text + " " + piece).strip()
 
-        if current_chunk and current_chunk not in chunks:
+        if current_chunk and (max_chunks is None or len(chunks) < max_chunks) and current_chunk not in chunks:
             chunks.append(current_chunk)
 
         result: List[Dict[str, Any]] = []
@@ -161,11 +193,18 @@ class DocumentService:
         file_bytes: bytes,
         filename: str,
         workspace_id: int,
-        session: AsyncSession
+        session: AsyncSession,
+        reported_file_size: Optional[int] = None,
     ) -> Document:
         """
         Full pipeline: text extraction -> recursive chunking -> throttled embedding -> database storage.
         """
+        effective_size = reported_file_size if reported_file_size is not None else len(file_bytes)
+        if effective_size > MAX_FILE_SIZE:
+            raise ValueError(
+                f"Dung lượng tệp vượt quá giới hạn cho phép (Tối đa {MAX_FILE_SIZE // (1024 * 1024)}MB)."
+            )
+
         # 1. Text Extraction
         pages = self.extract_text_from_file(file_bytes, filename)
         ext = Path(filename).suffix.lower()
@@ -179,8 +218,13 @@ class DocumentService:
             if not page_text:
                 continue
             full_text_parts.append(page_text)
+            remaining = MAX_CHUNKS - chunk_counter
             page_chunks = self.recursive_character_splitter(
-                page_text, page_number=page_num, chunk_size=settings.CHUNK_SIZE, chunk_overlap=settings.CHUNK_OVERLAP
+                page_text,
+                page_number=page_num,
+                chunk_size=settings.CHUNK_SIZE,
+                chunk_overlap=settings.CHUNK_OVERLAP,
+                max_chunks=remaining,
             )
             for chk in page_chunks:
                 chk["chunk_index"] = chunk_counter
@@ -195,15 +239,15 @@ class DocumentService:
         if not all_chunks:
             raise ValueError("Không thể tạo các đoạn kiến thức (chunks) từ tệp này.")
 
-        # 3. Create Document Record
+        # 3. Create Document Record (cap raw_text to prevent multi-MB DB writes)
         doc = Document(
             workspace_id=workspace_id,
             filename=filename,
             file_type=ext.replace(".", ""),
-            file_size=len(file_bytes),
+            file_size=effective_size,
             status="pending",
             chunk_count=len(all_chunks),
-            raw_text="\n\n".join(full_text_parts)
+            raw_text="\n\n".join(full_text_parts)[:200_000]
         )
         session.add(doc)
         await session.flush()  # Flush to get doc.id

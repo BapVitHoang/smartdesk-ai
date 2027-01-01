@@ -38,6 +38,8 @@ const VERIFY_TIMEOUT_MS = 60000;
 
 const ALLOWED_EXTENSIONS = ['.pdf', '.txt', '.md'];
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
+const DIRECT_UPLOAD_LIMIT = 3.5 * 1024 * 1024; // Stay safely under Vercel's 4.5MB serverless request body limit
+const TEXT_PREFIX_CHAR_LIMIT = 200_000;
 const MAX_PDF_PAGES = 15;
 const CHUNK_SIZE = 700;
 const CHUNK_OVERLAP = 100;
@@ -215,7 +217,7 @@ async function validateUploadFile(file: File): Promise<void> {
 }
 
 /**
- * Recursive character splitter matching backend DocumentService.recursive_character_splitter
+ * Stack-safe iterative recursive character splitter matching backend DocumentService limits
  */
 function splitTextIntoChunks(
   text: string,
@@ -223,52 +225,80 @@ function splitTextIntoChunks(
   docId: number,
   pageNumber: number = 1
 ): DocumentChunk[] {
-  const cleanText = text.trim();
-  if (!cleanText) return [];
+  const trimmedFull = text.trim();
+  if (!trimmedFull) return [];
+
+  // Limit scanned prefix to what is more than sufficient for MAX_CHUNKS (avoids multi-MB scans)
+  const scanLimit = MAX_CHUNKS * CHUNK_SIZE * 6;
+  const cleanText = trimmedFull.length > scanLimit ? trimmedFull.slice(0, scanLimit) : trimmedFull;
 
   const separators = ['\n\n', '\n', '. ', ', ', ' '];
+  const rawPieces: string[] = [];
+  const pieceLimit = MAX_CHUNKS * 40;
+  const stack: Array<{ content: string; sepIdx: number }> = [{ content: cleanText, sepIdx: 0 }];
 
-  function splitRecursive(content: string, seps: string[]): string[] {
-    if (content.length <= CHUNK_SIZE || seps.length === 0) {
-      return content.trim() ? [content.trim()] : [];
+  while (stack.length > 0 && rawPieces.length < pieceLimit) {
+    const frame = stack.pop()!;
+    const content = frame.content;
+    const sepIdx = frame.sepIdx;
+
+    if (content.length <= CHUNK_SIZE) {
+      const trimmed = content.trim();
+      if (trimmed) rawPieces.push(trimmed);
+      continue;
     }
 
-    const [sep, ...remainingSeps] = seps;
-    const splits = content.split(sep);
-    const pieces: string[] = [];
+    if (sepIdx >= separators.length) {
+      for (let start = 0; start < content.length && rawPieces.length < pieceLimit; start += CHUNK_SIZE) {
+        const sliceStr = content.slice(start, start + CHUNK_SIZE).trim();
+        if (sliceStr) rawPieces.push(sliceStr);
+      }
+      continue;
+    }
 
-    for (const part of splits) {
-      const trimmed = part.trim();
-      if (!trimmed) continue;
-      if (trimmed.length > CHUNK_SIZE) {
-        pieces.push(...splitRecursive(trimmed, remainingSeps));
+    const sep = separators[sepIdx];
+    const splits = content.split(sep);
+    if (splits.length === 1) {
+      stack.push({ content, sepIdx: sepIdx + 1 });
+      continue;
+    }
+
+    // Push in reverse order so popping preserves original document order
+    for (let i = splits.length - 1; i >= 0; i--) {
+      const part = splits[i].trim();
+      if (!part) continue;
+      if (part.length > CHUNK_SIZE) {
+        stack.push({ content: part, sepIdx: sepIdx + 1 });
       } else {
-        pieces.push(trimmed);
+        stack.push({ content: part, sepIdx: separators.length });
       }
     }
-    return pieces;
   }
 
-  const rawPieces = splitRecursive(cleanText, separators);
   if (rawPieces.length === 0) return [];
 
   const chunkStrings: string[] = [];
   let currentChunk = '';
 
-  for (const piece of rawPieces) {
+  for (let i = 0; i < rawPieces.length; i++) {
+    const piece = rawPieces[i];
     if (!currentChunk) {
       currentChunk = piece;
     } else if (currentChunk.length + piece.length + 1 <= CHUNK_SIZE) {
       currentChunk += ' ' + piece;
     } else {
       chunkStrings.push(currentChunk);
+      if (chunkStrings.length >= MAX_CHUNKS) {
+        currentChunk = '';
+        break;
+      }
       const overlapLen = Math.min(currentChunk.length, CHUNK_OVERLAP);
       const overlapText = currentChunk.slice(-overlapLen).trim();
       currentChunk = `${overlapText} ${piece}`.trim();
     }
   }
 
-  if (currentChunk && !chunkStrings.includes(currentChunk)) {
+  if (currentChunk && chunkStrings.length < MAX_CHUNKS && !chunkStrings.includes(currentChunk)) {
     chunkStrings.push(currentChunk);
   }
 
@@ -280,6 +310,18 @@ function splitTextIntoChunks(
     title: `${filename} - Trang ${pageNumber} (Mục ${idx + 1})`,
     content,
   }));
+}
+
+async function gzipBytes(blob: Blob): Promise<Blob | null> {
+  try {
+    const CompressionStreamCtor = (globalThis as any).CompressionStream;
+    if (typeof CompressionStreamCtor !== 'function') return null;
+    const stream = blob.stream().pipeThrough(new CompressionStreamCtor('gzip'));
+    const compressedBlob = await new Response(stream).blob();
+    return compressedBlob.size > 0 ? compressedBlob : null;
+  } catch {
+    return null;
+  }
 }
 
 function unescapePdfString(raw: string): string {
@@ -732,7 +774,40 @@ export async function uploadDocument(
   const toastFn = onToast || notifyFallback;
   try {
     const formData = new FormData();
-    formData.append('file', file);
+    const ext = getFileExtension(file.name);
+
+    if (file.size <= DIRECT_UPLOAD_LIMIT) {
+      formData.append('file', file);
+    } else {
+      const compressed = await gzipBytes(file);
+      if (compressed && compressed.size <= DIRECT_UPLOAD_LIMIT) {
+        formData.append('file', compressed, file.name);
+        formData.append('content_encoding', 'gzip');
+        formData.append('original_size', String(file.size));
+      } else if (ext === '.txt' || ext === '.md') {
+        const text = await file.text();
+        const trimmed = text.trim();
+        if (!trimmed) {
+          throw new ApiError(400, 'Nội dung tệp trống.');
+        }
+        const prefixBlob = new Blob([trimmed.slice(0, TEXT_PREFIX_CHAR_LIMIT)], {
+          type: 'text/plain;charset=utf-8',
+        });
+        const compressedPrefix = await gzipBytes(prefixBlob);
+        if (compressedPrefix && compressedPrefix.size <= DIRECT_UPLOAD_LIMIT) {
+          formData.append('file', compressedPrefix, file.name);
+          formData.append('content_encoding', 'text_prefix_gzip');
+          formData.append('original_size', String(file.size));
+        } else {
+          formData.append('file', prefixBlob, file.name);
+          formData.append('content_encoding', 'text_prefix');
+          formData.append('original_size', String(file.size));
+        }
+      } else {
+        formData.append('file', file);
+      }
+    }
+
     const headers = getAuthHeaders();
     const res = await fetchWithTimeout(
       `${API_BASE_URL}/workspaces/${workspaceId}/documents/upload`,

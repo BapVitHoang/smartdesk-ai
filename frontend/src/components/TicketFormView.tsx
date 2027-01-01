@@ -10,7 +10,8 @@ import {
   HelpCircle,
   Check,
   Sparkles,
-  Building2
+  Building2,
+  Tag
 } from 'lucide-react';
 import { 
   Ticket, 
@@ -236,30 +237,27 @@ export const TicketFormView: React.FC<TicketFormViewProps> = ({
     try {
       const newTicketObj = await createTicket(formData, onToast);
       const isOfflineSaved = Boolean(newTicketObj.ai_tags?.includes('Local Offline'));
+      const isUncertainSaved = Boolean(newTicketObj.ai_tags?.includes('Uncertain Sync'));
+      const isPendingState = isOfflineSaved || isUncertainSaved;
 
-      onTicketCreated(newTicketObj);
       setTicketCreatedSuccess(newTicketObj);
-      if (isOfflineSaved) {
-        onToast(
-          `Chưa lưu lên máy chủ! Phiếu tạm ${newTicketObj.ticket_code || '#' + newTicketObj.id} chỉ nằm ở bộ nhớ cục bộ và chưa gửi email.`,
-          'warning'
-        );
-      } else {
+      if (!isPendingState) {
+        onTicketCreated(newTicketObj);
         onToast(`Tạo Ticket ${newTicketObj.ticket_code || '#' + newTicketObj.id} thành công!`, 'success');
-      }
 
-      // Reset form
-      setFormData({
-        fullName: '',
-        email: '',
-        category: 'Authentication',
-        priority: 'Medium',
-        subject: '',
-        message: '',
-        workspace_id: currentWorkspaceId || 1,
-      });
-      setFormTouched({});
-      setFormErrors({});
+        // Reset form only when server persistence is confirmed
+        setFormData({
+          fullName: '',
+          email: '',
+          category: 'Authentication',
+          priority: 'Medium',
+          subject: '',
+          message: '',
+          workspace_id: currentWorkspaceId || 1,
+        });
+        setFormTouched({});
+        setFormErrors({});
+      }
     } catch (err: any) {
       if (err instanceof ApiError && err.statusCode === 401) {
         // Warning toast already shown by createTicket
@@ -340,34 +338,40 @@ export const TicketFormView: React.FC<TicketFormViewProps> = ({
           </div>
         )}
 
-        {/* Success / Offline-Pending Banner if Ticket Created */}
+        {/* Success / Offline-Pending / Uncertain-Sync Banner if Ticket Submitted */}
         {ticketCreatedSuccess && (() => {
           const isOffline = Boolean(ticketCreatedSuccess.ai_tags?.includes('Local Offline'));
+          const isUncertain = Boolean(ticketCreatedSuccess.ai_tags?.includes('Uncertain Sync'));
+          const isPendingState = isOffline || isUncertain;
           return (
           <div
             id="ticket-success-alert"
             className={`${
-              isOffline
+              isPendingState
                 ? 'bg-amber-50 border-amber-300'
                 : 'bg-emerald-50 border-emerald-300'
             } border rounded-2xl p-5 shadow-xs flex items-start justify-between`}
           >
-            <div className="flex items-start gap-3.5">
+            <div className="flex items-start gap-3.5 w-full">
               <div
                 className={`w-10 h-10 rounded-full ${
-                  isOffline ? 'bg-amber-600' : 'bg-emerald-600'
+                  isPendingState ? 'bg-amber-600' : 'bg-emerald-600'
                 } text-white flex items-center justify-center font-bold text-base shrink-0 shadow-xs`}
               >
-                {isOffline ? <AlertCircle className="w-5 h-5" /> : <Check className="w-5 h-5" />}
+                {isPendingState ? <AlertCircle className="w-5 h-5" /> : <Check className="w-5 h-5" />}
               </div>
-              <div>
+              <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2.5 flex-wrap">
-                  <h3 className={`font-bold text-base ${isOffline ? 'text-amber-950' : 'text-emerald-950'}`}>
-                    {isOffline ? 'Chưa lưu lên máy chủ (Chế độ ngoại tuyến)' : 'Đã gửi yêu cầu hỗ trợ'}
+                  <h3 className={`font-bold text-base ${isPendingState ? 'text-amber-950' : 'text-emerald-950'}`}>
+                    {isOffline
+                      ? 'Chưa lưu lên máy chủ (Chế độ ngoại tuyến)'
+                      : isUncertain
+                      ? 'Chưa xác định được kết quả gửi lên máy chủ'
+                      : 'Đã gửi yêu cầu hỗ trợ'}
                   </h3>
                   <span
                     className={`font-mono font-bold text-xs px-2.5 py-0.5 rounded-md border ${
-                      isOffline
+                      isPendingState
                         ? 'bg-amber-200/80 text-amber-900 border-amber-300'
                         : 'bg-emerald-200/80 text-emerald-900 border-emerald-300'
                     }`}
@@ -376,18 +380,26 @@ export const TicketFormView: React.FC<TicketFormViewProps> = ({
                   </span>
                   <span
                     className={`text-[11px] font-semibold bg-white border px-2 py-0.5 rounded-md ${
-                      isOffline
+                      isPendingState
                         ? 'text-amber-800 border-amber-300'
                         : 'text-emerald-800 border-emerald-300'
                     }`}
                   >
-                    {isOffline ? 'Chỉ lưu tạm cục bộ' : 'Đã lưu hàng đợi Triage'}
+                    {isOffline
+                      ? 'Chỉ lưu tạm cục bộ'
+                      : isUncertain
+                      ? 'Cần kiểm tra trạng thái'
+                      : 'Đã lưu hàng đợi Triage'}
                   </span>
                 </div>
 
                 {isOffline ? (
                   <p className="text-xs text-amber-900 mt-1.5 leading-relaxed">
-                    Hiện <strong>không kết nối được máy chủ</strong>. Yêu cầu <strong>"{ticketCreatedSuccess.subject}"</strong> <strong>chưa được lưu vào cơ sở dữ liệu</strong> và <strong>chưa gửi email xác nhận</strong> đến <strong>{ticketCreatedSuccess.email}</strong>. Vui lòng thử gửi lại khi máy chủ hoạt động trở lại.
+                    Hiện <strong>không kết nối được máy chủ</strong>. Yêu cầu <strong>"{ticketCreatedSuccess.subject}"</strong> <strong>chưa được lưu vào cơ sở dữ liệu</strong> và <strong>chưa gửi email xác nhận</strong> đến <strong>{ticketCreatedSuccess.email}</strong>. Nội dung biểu mẫu vẫn được giữ bên dưới — vui lòng kiểm tra mạng rồi thử gửi lại khi máy chủ hoạt động trở lại.
+                  </p>
+                ) : isUncertain ? (
+                  <p className="text-xs text-amber-900 mt-1.5 leading-relaxed">
+                    Kết nối bị gián đoạn hoặc quá thời gian phản hồi khi gửi yêu cầu <strong>"{ticketCreatedSuccess.subject}"</strong>. Hệ thống <strong>chưa thể xác nhận máy chủ đã lưu phiếu hay chưa</strong> (phiếu có thể đã xuất hiện trong hàng đợi). Vui lòng kiểm tra trạng thái trong <strong>Hàng đợi yêu cầu</strong> trước khi thử gửi lại để tránh tạo phiếu trùng lặp.
                   </p>
                 ) : (
                   <p className="text-xs text-emerald-900 mt-1.5 leading-relaxed">
@@ -398,51 +410,115 @@ export const TicketFormView: React.FC<TicketFormViewProps> = ({
                 {/* AI Triage Tags */}
                 {ticketCreatedSuccess.ai_tags && ticketCreatedSuccess.ai_tags.length > 0 && (
                   <div className="mt-2.5 flex items-center gap-1.5 flex-wrap">
-                    <span className="text-[11px] font-semibold text-emerald-950">AI Triage Tags:</span>
+                    <span className={`text-[11px] font-semibold ${isPendingState ? 'text-amber-950' : 'text-emerald-950'}`}>
+                      AI Triage Tags:
+                    </span>
                     {ticketCreatedSuccess.ai_tags.map((tag, idx) => (
                       <span
                         key={idx}
-                        className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-white border border-emerald-300 text-emerald-800 shadow-xs"
+                        className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md bg-white border shadow-xs ${
+                          isPendingState
+                            ? 'border-amber-300 text-amber-900'
+                            : 'border-emerald-300 text-emerald-800'
+                        }`}
                       >
-                        🏷️ {tag}
+                        <Tag className="w-2.5 h-2.5" aria-hidden="true" />
+                        <span>{tag}</span>
                       </span>
                     ))}
                   </div>
                 )}
 
                 {/* Cam kết SLA Card */}
-                <div className="mt-3 p-3 bg-white border border-emerald-200 rounded-xl flex items-center gap-2.5 text-xs text-emerald-800">
-                  <Clock className="w-4 h-4 text-emerald-600 shrink-0" />
+                <div
+                  className={`mt-3 p-3 bg-white border rounded-xl flex items-center gap-2.5 text-xs ${
+                    isPendingState
+                      ? 'border-amber-200 text-amber-900'
+                      : 'border-emerald-200 text-emerald-800'
+                  }`}
+                >
+                  <Clock
+                    className={`w-4 h-4 shrink-0 ${isPendingState ? 'text-amber-600' : 'text-emerald-600'}`}
+                    aria-hidden="true"
+                  />
                   <div>
-                    <span className="font-bold text-emerald-950">Cam kết SLA phản hồi: </span>
+                    <span className={`font-bold ${isPendingState ? 'text-amber-950' : 'text-emerald-950'}`}>
+                      {isOffline
+                        ? 'SLA dự kiến sau khi gửi thành công: '
+                        : isUncertain
+                        ? 'SLA dự kiến (nếu máy chủ đã tiếp nhận): '
+                        : 'Cam kết SLA phản hồi: '}
+                    </span>
                     <span>{ticketCreatedSuccess.slaTime} (Cấp độ {ticketCreatedSuccess.priority})</span>
                   </div>
                 </div>
 
                 {/* AI Draft Reply Preview */}
                 {ticketCreatedSuccess.draftReply && (
-                  <div className="mt-3 p-3 bg-white/95 border border-emerald-200 rounded-xl text-xs text-slate-700 space-y-1 shadow-xs">
-                    <div className="text-[11px] font-bold text-emerald-950 flex items-center gap-1">
-                      <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Bản thảo phản hồi gợi ý bởi AI Copilot:</span>
+                  <div
+                    className={`mt-3 p-3 bg-white/95 border rounded-xl text-xs space-y-1 shadow-xs ${
+                      isPendingState
+                        ? 'border-amber-200 text-amber-950'
+                        : 'border-emerald-200 text-slate-700'
+                    }`}
+                  >
+                    <div
+                      className={`text-[11px] font-bold flex items-center gap-1 ${
+                        isPendingState ? 'text-amber-950' : 'text-emerald-950'
+                      }`}
+                    >
+                      {isPendingState ? (
+                        <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
+                      )}
+                      <span>
+                        {isOffline
+                          ? 'Ghi chú bản nháp (Chưa gửi máy chủ):'
+                          : isUncertain
+                          ? 'Hướng dẫn kiểm tra & ghi chú bản nháp:'
+                          : 'Bản thảo phản hồi gợi ý bởi AI Copilot:'}
+                      </span>
                     </div>
-                    <p className="line-clamp-3 text-slate-600 italic whitespace-pre-line leading-relaxed text-[11px]">
+                    <p
+                      className={`${
+                        isPendingState ? 'text-amber-900' : 'line-clamp-3 text-slate-600 italic'
+                      } whitespace-pre-line leading-relaxed text-[11px]`}
+                    >
                       {ticketCreatedSuccess.draftReply}
                     </p>
                   </div>
                 )}
 
                 <div className="mt-4 flex flex-wrap gap-2.5">
-                  <button
-                    onClick={() => {
-                      setSelectedTicket(ticketCreatedSuccess);
-                      setActiveTab('agent');
-                    }}
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors flex items-center gap-1.5"
-                  >
-                    <span>Xem Ticket trong Agent Dashboard</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
+                  {isOffline ? (
+                    <button
+                      onClick={() => setActiveTab('agent')}
+                      className="px-4 py-2 bg-white hover:bg-amber-100 text-amber-900 text-xs font-semibold rounded-xl border border-amber-300 shadow-xs transition-colors flex items-center gap-1.5"
+                    >
+                      <span>Kiểm tra hàng đợi yêu cầu</span>
+                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  ) : isUncertain ? (
+                    <button
+                      onClick={() => setActiveTab('agent')}
+                      className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors flex items-center gap-1.5"
+                    >
+                      <span>Kiểm tra trạng thái trong Hàng đợi</span>
+                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => {
+                        setSelectedTicket(ticketCreatedSuccess);
+                        setActiveTab('agent');
+                      }}
+                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors flex items-center gap-1.5"
+                    >
+                      <span>Xem Ticket trong Agent Dashboard</span>
+                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  )}
                   <button
                     onClick={() => setTicketCreatedSuccess(null)}
                     className="px-3.5 py-2 bg-white text-slate-700 text-xs font-medium rounded-xl border border-slate-200 hover:bg-slate-50 transition-colors"

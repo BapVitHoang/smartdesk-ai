@@ -98,6 +98,119 @@ export function mapBackendTicketToFrontend(item: BackendTicketResponse): Ticket 
 
 // Persistent fallback ticket store (localStorage-backed) to preserve offline created/updated tickets
 const FALLBACK_TICKETS_STORAGE_KEY = 'smartdesk_fallback_tickets_v1';
+const CREATE_TICKET_TIMEOUT_MS = 30000;
+const RECONCILE_TICKET_TIMEOUT_MS = 12000;
+
+interface ReconcileTicketResult {
+  ticket: Ticket | null;
+  networkError: boolean;
+}
+
+function getSlaCommitmentByPriority(priority: TicketPriority): string {
+  return priority === 'Urgent'
+    ? '2 giờ làm việc (Cam kết SLA P1)'
+    : priority === 'High'
+    ? '4 giờ làm việc (Cam kết SLA P2)'
+    : priority === 'Medium'
+    ? '8 giờ làm việc (Cam kết SLA P3)'
+    : '24 giờ làm việc (Cam kết SLA P4)';
+}
+
+async function reconcileCreatedTicket(
+  workspaceId: number,
+  subject: string,
+  submitStartedAt: number
+): Promise<ReconcileTicketResult> {
+  const normalizedSubject = subject.trim().toLowerCase();
+  if (!normalizedSubject) {
+    return { ticket: null, networkError: false };
+  }
+
+  try {
+    const params = new URLSearchParams({
+      workspace_id: String(workspaceId),
+      search: subject.trim(),
+      limit: '10',
+    });
+    const res = await fetchWithTimeout(
+      `${API_BASE_URL}/tickets?${params.toString()}`,
+      { method: 'GET', headers: getAuthHeaders() },
+      RECONCILE_TICKET_TIMEOUT_MS
+    );
+    if (!res.ok) {
+      return { ticket: null, networkError: false };
+    }
+    const items: BackendTicketResponse[] = await res.json();
+    if (!Array.isArray(items) || items.length === 0) {
+      return { ticket: null, networkError: false };
+    }
+
+    const windowStart = submitStartedAt - 120_000;
+    const windowEnd = Date.now() + 60_000;
+    const matches = items.filter((item) => {
+      if (item.workspace_id !== undefined && item.workspace_id !== workspaceId) {
+        return false;
+      }
+      if ((item.subject || '').trim().toLowerCase() !== normalizedSubject) {
+        return false;
+      }
+      if (!item.created_at) return false;
+      const createdMs = new Date(item.created_at).getTime();
+      if (Number.isNaN(createdMs)) return false;
+      return createdMs >= windowStart && createdMs <= windowEnd;
+    });
+
+    if (matches.length === 0) {
+      return { ticket: null, networkError: false };
+    }
+
+    const newest = matches.reduce((best, cur) => (cur.id > best.id ? cur : best));
+    return { ticket: mapBackendTicketToFrontend(newest), networkError: false };
+  } catch (err: any) {
+    return { ticket: null, networkError: isNetworkError(err) };
+  }
+}
+
+function buildUnconfirmedTicket(
+  formData: TicketFormData,
+  mode: 'offline' | 'uncertain'
+): { ticket: Ticket; toastMessage: string } {
+  const randomCode = `TICK-${Math.floor(1000 + Math.random() * 9000)}`;
+  const slaCommitment = getSlaCommitmentByPriority(formData.priority);
+  const isOffline = mode === 'offline';
+
+  const statusTag = isOffline ? 'Local Offline' : 'Uncertain Sync';
+  const summary = isOffline
+    ? `[Chưa gửi lên máy chủ] Lưu tạm cục bộ cho ${formData.fullName}.`
+    : `[Chưa xác định kết quả gửi] Cần kiểm tra Hàng đợi yêu cầu trước khi gửi lại.`;
+  const draftReply = isOffline
+    ? `[Chưa gửi lên máy chủ - Chế độ ngoại tuyến] Yêu cầu "${formData.subject}" (mã tạm #${randomCode}) hiện chưa được tiếp nhận vì mất kết nối mạng. Vui lòng kiểm tra kết nối Internet và gửi lại biểu mẫu khi máy chủ hoạt động trở lại để đội ngũ kỹ thuật tiếp nhận (SLA dự kiến sau khi gửi thành công: ${slaCommitment}).`
+    : `[Chưa xác định trạng thái gửi] Kết nối bị gián đoạn hoặc quá thời gian phản hồi khi gửi yêu cầu "${formData.subject}" (mã tham chiếu tạm #${randomCode}). Yêu cầu có thể đã được ghi nhận trên máy chủ. Vui lòng kiểm tra trạng thái trong Hàng đợi yêu cầu trước khi thử gửi lại để tránh tạo phiếu trùng lặp.`;
+  const toastMessage = isOffline
+    ? 'Hiện không kết nối được máy chủ. Yêu cầu chưa được gửi và mới lưu tạm cục bộ — vui lòng kiểm tra mạng rồi gửi lại.'
+    : 'Chưa xác định được kết quả gửi yêu cầu do gián đoạn kết nối hoặc hết thời gian chờ. Vui lòng kiểm tra trạng thái trong Hàng đợi yêu cầu trước khi gửi lại để tránh trùng lặp.';
+
+  const ticket: Ticket = {
+    id: randomCode,
+    ticket_code: `#${randomCode}`,
+    workspace_id: formData.workspace_id || 1,
+    customer: formData.fullName,
+    email: formData.email,
+    subject: formData.subject,
+    category: formData.category,
+    priority: formData.priority,
+    status: 'Open',
+    aiTag: `${formData.category.slice(0, 4)} / ${formData.priority}`,
+    ai_tags: [formData.category, formData.priority, statusTag],
+    date: 'Vừa xong',
+    slaTime: slaCommitment,
+    summary,
+    draftReply,
+    message: formData.message,
+  };
+
+  return { ticket, toastMessage };
+}
 
 interface TicketFilters {
   workspace_id?: number;
@@ -235,6 +348,8 @@ export async function createTicket(
     toastFn(authRequiredMsg, 'warning');
     throw new ApiError(401, authRequiredMsg);
   }
+  const workspaceId = formData.workspace_id || 1;
+  const submitStartedAt = Date.now();
   try {
     const headers = getAuthHeaders({ 'Content-Type': 'application/json' });
     const res = await fetchWithTimeout(
@@ -243,7 +358,7 @@ export async function createTicket(
         method: 'POST',
         headers,
         body: JSON.stringify({
-          workspace_id: formData.workspace_id || 1,
+          workspace_id: workspaceId,
           customer_name: formData.fullName,
           customer_email: formData.email,
           category: formData.category,
@@ -252,7 +367,7 @@ export async function createTicket(
           description: formData.message,
         }),
       },
-      15000
+      CREATE_TICKET_TIMEOUT_MS
     );
 
     if (!res.ok) {
@@ -261,6 +376,24 @@ export async function createTicket(
         toastFn(unauthMsg, 'warning');
         throw new ApiError(401, unauthMsg);
       }
+      if (res.status === 504) {
+        const reconciled = await reconcileCreatedTicket(
+          workspaceId,
+          formData.subject,
+          submitStartedAt
+        );
+        if (reconciled.ticket) {
+          setFallbackTickets([
+            reconciled.ticket,
+            ...localFallbackTickets.filter((t) => t.id !== reconciled.ticket!.id),
+          ]);
+          return reconciled.ticket;
+        }
+        const { ticket, toastMessage } = buildUnconfirmedTicket(formData, 'uncertain');
+        toastFn(toastMessage, 'warning');
+        setFallbackTickets([ticket, ...localFallbackTickets]);
+        return ticket;
+      }
       const errData = await res.json().catch(() => ({}));
       throw new ApiError(res.status, errData.detail || `Lỗi tạo ticket: HTTP ${res.status}`);
     }
@@ -268,7 +401,10 @@ export async function createTicket(
     const data: BackendTicketResponse = await res.json();
     const mappedTicket = mapBackendTicketToFrontend(data);
 
-    setFallbackTickets([mappedTicket, ...localFallbackTickets]);
+    setFallbackTickets([
+      mappedTicket,
+      ...localFallbackTickets.filter((t) => t.id !== mappedTicket.id),
+    ]);
     return mappedTicket;
   } catch (error: any) {
     if (error instanceof ApiError) {
@@ -278,42 +414,37 @@ export async function createTicket(
       throw error;
     }
 
-    toastFn(
-      'Không thể kết nối đến máy chủ. Ticket đã được lưu an toàn vào bộ nhớ cục bộ.',
-      'warning'
+    const elapsedMs = Date.now() - submitStartedAt;
+    const isBrowserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    let reconcileNetworkError = false;
+
+    if (!isBrowserOffline) {
+      const reconciled = await reconcileCreatedTicket(
+        workspaceId,
+        formData.subject,
+        submitStartedAt
+      );
+      if (reconciled.ticket) {
+        setFallbackTickets([
+          reconciled.ticket,
+          ...localFallbackTickets.filter((t) => t.id !== reconciled.ticket!.id),
+        ]);
+        return reconciled.ticket;
+      }
+      reconcileNetworkError = reconciled.networkError;
+    }
+
+    const isConfirmedOffline =
+      isBrowserOffline ||
+      (error?.name !== 'AbortError' && elapsedMs < 1500 && reconcileNetworkError);
+
+    const { ticket, toastMessage } = buildUnconfirmedTicket(
+      formData,
+      isConfirmedOffline ? 'offline' : 'uncertain'
     );
-
-    const randomCode = `TICK-${Math.floor(1000 + Math.random() * 9000)}`;
-    const slaCommitment =
-      formData.priority === 'Urgent'
-        ? '2 giờ làm việc (Cam kết SLA P1)'
-        : formData.priority === 'High'
-        ? '4 giờ làm việc (Cam kết SLA P2)'
-        : formData.priority === 'Medium'
-        ? '8 giờ làm việc (Cam kết SLA P3)'
-        : '24 giờ làm việc (Cam kết SLA P4)';
-
-    const localTicket: Ticket = {
-      id: randomCode,
-      ticket_code: `#${randomCode}`,
-      workspace_id: formData.workspace_id || 1,
-      customer: formData.fullName,
-      email: formData.email,
-      subject: formData.subject,
-      category: formData.category,
-      priority: formData.priority,
-      status: 'Open',
-      aiTag: `${formData.category.slice(0, 4)} / ${formData.priority}`,
-      ai_tags: [formData.category, formData.priority, 'Local Offline'],
-      date: 'Vừa xong',
-      slaTime: slaCommitment,
-      summary: `Ticket tạo bởi ${formData.fullName}. Phân loại sơ bộ: ${formData.category}.`,
-      draftReply: `Xin chào ${formData.fullName}, SmartDesk AI đã tiếp nhận yêu cầu #${randomCode} về vấn đề "${formData.subject}". Đội ngũ kỹ thuật đang xử lý theo cam kết SLA ${slaCommitment}.`,
-      message: formData.message,
-    };
-
-    setFallbackTickets([localTicket, ...localFallbackTickets]);
-    return localTicket;
+    toastFn(toastMessage, 'warning');
+    setFallbackTickets([ticket, ...localFallbackTickets]);
+    return ticket;
   }
 }
 
