@@ -257,10 +257,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
     setActionLoadingId(actionId);
     try {
       const outcome = await confirmChatAction(actionId, confirmed, onToast);
+      const formattedTicketId = outcome.ticket_id
+        ? outcome.ticket_id.startsWith('#')
+          ? outcome.ticket_id
+          : `#${outcome.ticket_id}`
+        : '';
       setChatMessages((prev) =>
         prev.map((m) => {
           if (m.id === msgId && m.pending_action) {
-            const ticketText = outcome.ticket_id ? ` (Mã: #${outcome.ticket_id})` : '';
+            const ticketText = formattedTicketId ? ` (Mã: ${formattedTicketId})` : '';
             return {
               ...m,
               pending_action: {
@@ -274,7 +279,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
         })
       );
       if (confirmed) {
-        onToast(outcome.result_message || `Đã thực thi thành công thao tác ${outcome.ticket_id ? `(#${outcome.ticket_id})` : ''}`, 'success');
+        onToast(
+          outcome.result_message ||
+            `Đã thực thi thành công thao tác ${formattedTicketId ? `(${formattedTicketId})` : ''}`,
+          'success'
+        );
       } else {
         onToast('Đã hủy thao tác theo yêu cầu.', 'info');
       }
